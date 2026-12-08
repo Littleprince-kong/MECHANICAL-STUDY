@@ -12,7 +12,7 @@ export const skills = ['concept','recall','units','selection','calculation','app
 export type Skill = typeof skills[number]
 export const eventSchema = z.discriminatedUnion('kind', [
   base.extend({ kind: z.literal('lesson-answer'), key, concept: key, skill: z.enum(skills),
-    session: z.uuid(), correct: z.boolean(), hinted: z.boolean(), diagnosis: z.boolean(), errorType: key.optional() }),
+    session: z.uuid(), correct: z.boolean(), hinted: z.boolean(), diagnosis: z.boolean(), format:z.enum(['selection','slots','expression']).optional(), errorType: key.optional() }),
   base.extend({ kind: z.literal('lesson-complete'), key, session: z.uuid(),
     mode: z.enum(['new','review','practice','diagnosis']) }),
   base.extend({ kind: z.literal('concept'), key, done: z.boolean() }),

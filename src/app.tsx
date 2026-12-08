@@ -1,3 +1,6 @@
+import { StudyDiagram } from './components/study-diagram'
+import { FormulaInput } from './components/formula-entry'
+import { compareExpression } from './math/expression'
 import { PhysicsModel } from "./components/physics-model"
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -11,7 +14,7 @@ import { Button } from './components/button'
 import { content as catalog, studyContent as content, difficultyLabel, examRules, units, type Formula, type Question } from './content'
 import { add, backup, dayOffset, localDay, project, receive, studyRecords, guest, legacyScopes, recoverScope, type Progress } from './store'
 import { dueCount, learningState, planLesson, type Learning } from './learning/engine'
-import { ChooseLesson, LearningSummary, Lesson } from './learning/ui'
+import { ChooseLesson, LearningSummary, Lesson, resumeLessonHref } from './learning/ui'
 
 const tabs = [
   { id: 'home', title: '홈', icon: House },
@@ -44,8 +47,8 @@ const getRecordedQuestion = (id: string) => catalog.questions.find(item => item.
 const getQuestion = (id: string) => content.questions.find(item => item.id === id)
 
 const RenderMath = lazy(() => import('./components/math-block'))
-function MathBlock({ value }: { value: string }) {
-  return <Suspense fallback={<p className="math" role="status">수식을 불러오는 중…</p>}><RenderMath value={value} /></Suspense>
+function MathBlock({ value, zoom }: { value: string; zoom?:boolean }) {
+  return <Suspense fallback={<p className="math" role="status">수식을 불러오는 중…</p>}><RenderMath value={value} zoom={zoom} /></Suspense>
 }
 function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
   return <section className={'card ' + className}>{children}</section>
@@ -85,6 +88,7 @@ function Week({ progress }: { progress: Progress }) {
       <small>{new Intl.DateTimeFormat('ko-KR',{ weekday:'short' }).format(day)}</small></div>)}</div>
 }
 function Home({ progress, learning }: { progress: Progress; learning: Learning }) {
+  const resume = resumeLessonHref()
   const recommended = planLesson(learning,progress,'')
   const today = progress.activity.get(localDay())
   const goal = learning.today ? 100 : 0
@@ -109,6 +113,7 @@ function Home({ progress, learning }: { progress: Progress; learning: Learning }
     </section>
     <div className="actions">
       <Button asChild variant="outline"><a href={href('lesson-picker')}>레슨 직접 선택</a></Button>
+      {resume && <Button asChild variant="outline"><a href={resume}>진행 중인 레슨 이어서</a></Button>}
       {last && position && <Button asChild variant="outline"><a href={href(position.page,position.key)}>마지막 학습 · {last.title}</a></Button>}
     </div>
     <div className="summary-grid">
@@ -167,14 +172,16 @@ function ConceptPage({ id, progress, save }: { id: string; progress: Progress; s
   if (!selected) return <>
     <Heading title="개념 학습" text="핵심 개념을 읽고 공식과 연습문제로 연결하세요." />
     <label className="field">보기<select value={filter} onChange={event => setFilter(event.target.value)}>
-      <option value="all">전체 개념</option><option value="favorites">즐겨찾기</option><option value="again">다시 보기</option><option value="incomplete">미완료</option>
+      <option value="all">전체 개념</option><option value="thermo">열역학·열전달</option><option value="fluids">유체역학</option><option value="favorites">즐겨찾기</option><option value="again">다시 보기</option><option value="incomplete">미완료</option>
       {content.subjects.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
     </select></label>
     {(() => {
       const items = content.concepts.filter(item =>
         filter === 'all' || (filter === 'favorites' && progress.favorites.has(item.id)) ||
         (filter === 'again' && progress.again.has(item.id)) || (filter === 'incomplete' && !progress.done.has(item.id)) ||
-        getSubject(item.unit)?.id === filter)
+        getSubject(item.unit)?.id === filter ||
+        (getSubject(item.unit)?.id === 'thermal' && (filter === 'fluids' ? getUnit(item.unit)?.chapter === '유체역학' :
+          filter === 'thermo' && getUnit(item.unit)?.chapter !== '유체역학')))
       return items.length ? <div className="catalog">{items.map(item => <Card key={item.id}>
         <Item page="concept" id={item.id} title={item.title} sub={getUnit(item.unit)?.title + (progress.done.has(item.id) ? ' · 완료' : '')} /></Card>)}</div> : <Empty>해당하는 개념이 없습니다.</Empty>
     })()}
@@ -184,8 +191,7 @@ function ConceptPage({ id, progress, save }: { id: string; progress: Progress; s
     <Heading title={selected.title} text={getSubject(selected.unit)?.title + ' · ' + getUnit(selected.unit)?.title}
       action={<BookmarkButton active={progress.favorites.has(id)} click={() => void save({ kind:'favorite',key:id,value:!progress.favorites.has(id) }).catch(() => undefined)} />} />
     <Card><h2>핵심 정의</h2><p>{selected.definition}</p><p>{selected.simple}</p>
-      {diagram && <figure className="diagram"><svg viewBox="0 20 200 125" role="img" aria-label={diagram.title}>
-        {diagram.shapes.map(shape => <path key={shape} d={shape} fill="none" stroke="currentColor" strokeWidth="2" />)}</svg><figcaption>{diagram.title}</figcaption></figure>}
+      {diagram && <StudyDiagram diagram={diagram} />}
       <details className="study-details"><summary>상세 원리와 적용 조건</summary><p>{selected.principle}</p><p>{selected.condition}</p></details>
       <details className="study-details"><summary>실무 사례와 주의사항</summary><p>{selected.application}</p><p>{selected.caution}</p><p>{selected.confusion}</p></details>
       <Source id={selected.source} />
@@ -193,7 +199,7 @@ function ConceptPage({ id, progress, save }: { id: string; progress: Progress; s
     <PhysicsModel id={id} />
     <Card><h2>관련 공식 및 연습문제</h2>{selected.formulaIds.filter(getFormula).map(key => {
       const formula = getFormula(key)!
-      return <div key={key}><MathBlock value={formula.latex} /><p>{formula.symbols}</p><Item page="formula" id={key} title={formula.title} /></div>
+      return <div key={key}><MathBlock value={formula.latex} zoom /><p>{formula.symbols}</p><Item page="formula" id={key} title={formula.title} /></div>
     })}{selected.questionIds.filter(getQuestion).map(key => <Item key={key} page="problem" id={key} title={getQuestion(key)!.title} />)}</Card>
     <div className="actions"><Button onClick={() => void save({ kind:'concept',key:id,done:!progress.done.has(id) }).catch(() => undefined)}><Check size={18} />
       {progress.done.has(id) ? '학습 완료 취소' : '학습 완료'}</Button>
@@ -224,7 +230,6 @@ function FormulaCard({ formula, progress, save }: { formula: Formula; progress: 
     .sort((a,b) => progress.formulas.get(a.id)!.due - progress.formulas.get(b.id)!.due)[0]
   const nextFormula = nextDue ?? content.formulas[content.formulas.findIndex(item => item.id === formula.id) + 1]
   const state = progress.formulas.get(formula.id)
-  const normalize = (value: string) => value.normalize('NFKC').replace(/\\Delta/g,'Δ').replace(/[\s*·×_{}]/g,'')
   useHotkeys(event => {
     if (event.code === 'Space' && !event.ctrlKey && !event.metaKey && !mode &&
       !(event.target instanceof Element && event.target.closest('button,a,summary'))) {
@@ -243,14 +248,16 @@ function FormulaCard({ formula, progress, save }: { formula: Formula; progress: 
     <Card className="flash">
       {mode && <form onSubmit={event => {
         event.preventDefault()
-        setBlankResult(normalize(attempt) === normalize(formula.rhs) ? '정답입니다.' : '표준 표기와 비교해 보세요.')
+        const verdict=compareExpression(attempt,formula.rhs,formula)
+        setBlankResult(verdict==='correct'?'정답입니다.':verdict==='incorrect'?'식이 다릅니다. 기호, 순서, 부호를 확인하세요.':'동치를 자동으로 확인할 수 없습니다. 아래 해설과 비교하세요.')
         setFlipped(true)
       }}>
         <MathBlock value={formula.lhs + '=\\boxed{\\phantom{xxx}}'} />
-        <label className="field">등호 오른쪽 수식<input required value={attempt} placeholder="분수는 /를 사용하세요" onChange={event => { setAttempt(event.target.value); setFlipped(false); setBlankResult('') }} /></label>
-        <Button type="submit">답 확인</Button>{blankResult && <p role="status">{blankResult}</p>}
+        <FormulaInput rhs={formula.rhs} spec={formula} label="등호 오른쪽 수식" value={attempt}
+          onChange={value=>{setAttempt(value);setFlipped(false);setBlankResult('')}} />
+        <Button type="submit" disabled={!attempt.trim()}>답 확인</Button>{blankResult && <p role="status">{blankResult}</p>}
       </form>}
-      {flipped ? <><MathBlock value={formula.latex} /><p>{formula.symbols}</p>{formula.units && <p>{formula.units}</p>}
+      {flipped ? <><MathBlock value={formula.latex} zoom /><p>{formula.symbols}</p>{formula.units && <p>{formula.units}</p>}
         <dl><dt>적용 조건</dt><dd>{formula.condition}</dd><dt>계산 예제</dt><dd>{formula.example}</dd>{formula.application && <><dt>실무 적용</dt><dd>{formula.application}</dd></>}<dt>암기 팁</dt><dd>{formula.tip}</dd></dl>
         <Source id={formula.source} />
       </> : !mode && <><h2>공식과 적용 조건을 떠올려 보세요</h2><p className="keyboard-hint">Space 키로 정답 확인</p></>}
@@ -438,7 +445,7 @@ function ProblemRun({ questions, exam, progress, save, leave, visit }: {
     <Card className="problem-tools"><h2>풀이 도구</h2>
       {(!exam || ended) && <details className="study-details"><summary>관련 공식</summary>{question.formulaIds.filter(getFormula).map(id => {
         const formula = getFormula(id)!
-        return <div key={id}><MathBlock value={formula.latex} /><p>{formula.symbols}</p></div>
+        return <div key={id}><MathBlock value={formula.latex} zoom /><p>{formula.symbols}</p></div>
       })}</details>}
       <label className="field">계산 메모<textarea rows={5} value={memo} onChange={event => setMemo(event.target.value)} placeholder="계산 과정 기록" /></label>
       <p className="source keyboard-hint">1–4 답안 선택 · ← → 문항 이동</p>

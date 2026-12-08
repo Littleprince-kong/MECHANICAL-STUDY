@@ -1,5 +1,6 @@
+import { compareExpression } from '../math/expression'
 import { localDay, dayOffset, skills, type Progress, type Skill, type StudyEvent } from '../store'
-import { concepts, lessonGroup, lessonGroups, prerequisites, prompts, type Prompt } from './bank'
+import { concepts, formulaFor, lessonGroup, lessonGroups, prerequisites, prompts, type Prompt } from './bank'
 import rules from './rules.json'
 
 export { rules }
@@ -40,7 +41,7 @@ export function learningState(events: StudyEvent[], now = Date.now()) {
       firstByConcept.set(item.concept,totals)
     }
     if (!item.hinted && !immediate && delayed) diagnose(charts.delayed,item.correct)
-    if (!item.hinted && !immediate && item.skill === 'recall') diagnose(charts.recall,item.correct)
+    if (!item.hinted && !immediate && item.skill === 'recall' && item.format !== 'selection' && item.format !== 'slots') diagnose(charts.recall,item.correct)
     if (!item.hinted && freshTransfer) diagnose(charts.transfer,item.correct)
     if (!item.hinted && !immediate && previous && !previous.correct) diagnose(charts.repeated,item.correct)
     const state = states.get(key) ?? { score:0,weight:0,correct:0,wrong:0,level:-1,due:Infinity,scheduled:0 }
@@ -139,6 +140,10 @@ export function planLesson(state: Learning,progress: Progress,requested: string,
       if (chosen.length === 3) break
     }
     items = other ? [...chosen.slice(0,2),other] : chosen
+    if (mode==='practice' && exerciseLevel(state,id)===5) {
+      const independent=pool.find(item=>item.skill==='application'&&!item.guided)
+      if(independent && !items.includes(independent)) items=[...items.slice(0,2),independent]
+    }
   }
   const reason = mode === 'diagnosis' ? '선택한 영역의 검증된 기초 문항으로 시작점을 확인합니다.' :
     mode === 'review' && due(id).length ? '복습 기한이 지난 기술을 먼저 연습합니다.' :
@@ -156,7 +161,17 @@ export function checkAnswer(prompt: Prompt, input: string) {
     return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw) && Math.abs(Number(raw) - Number(prompt.answer)) < 1e-8
   }
   if (prompt.choices) return input === prompt.answer
-  const normalize = (value: string) => value.normalize('NFKC').replace(/\\Delta/g,'Δ')
-    .replace(/\\mathrm\{([^{}]+)\}/g,'$1').replace(/[\s_·×*]/g,'')
-  return normalize(input) === normalize(prompt.answer)
+  return formulaVerdict(prompt,input) === 'correct'
+}
+export function formulaVerdict(prompt:Prompt,input:string) {
+  const formula=formulaFor(prompt.concept)
+  return compareExpression(input,prompt.answer,formula)
+}
+export function exerciseLevel(state:Learning,concept:string) {
+  const recall=state.states.get(stateKey(concept,'recall'))
+  if (!recall || recall.weight<1 || recall.score/recall.weight<.5) return 1
+  if (recall.level<1) return 2
+  if (recall.level<2 || recall.score/recall.weight<.7) return 3
+  if (recall.level<3) return 4
+  return 5
 }

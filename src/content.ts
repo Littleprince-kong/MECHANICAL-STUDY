@@ -21,6 +21,10 @@ const concept = base.extend({
 })
 const formula = base.extend({
   latex: id, lhs: id, rhs: id, symbols: id, condition: id, example: id, tip: id,
+  canonicalExpression: id.optional(), acceptedExpressions: strings.optional(),
+  symbolAliases: z.record(id,id).optional(), requiredTokens: strings.optional(), distractorTokens: strings.optional(),
+  inputType: z.enum(['expression','selection','slots']).optional(),
+  formulaSlots: z.object({ numerator:id,denominator:id }).optional(), difficulty: z.number().int().min(1).max(5).optional(),
   conceptIds: strings, application: id.optional(), units: id.optional(),
 })
 const question = base.extend({
@@ -88,7 +92,11 @@ const questions = topics.flatMap((topic, index) => {
 export const content = schema.parse({
   subjects, sources: [...sources,axialSource,...expansionSources], diagrams: [...diagrams,...illustrations],
   concepts: [...concepts,...axial.concepts,...expansion.map(item => item.concept)],
-  formulas: [...formulas,...axial.formulas,...expansion.map(item => item.formula)],
+  formulas: [...formulas,...axial.formulas,...expansion.map(item => item.formula)].map(item => item.id === 'f-axial-strain' ? {
+    ...item, canonicalExpression:'ΔL/L_0', symbolAliases:{deltaL:'ΔL',L0:'L_0'},
+    requiredTokens:['ΔL','L_0','/'], distractorTokens:['L','A','+','ε'],
+    formulaSlots:{numerator:'ΔL',denominator:'L_0'}, inputType:'slots', difficulty:2,
+  } : item),
   questions: [...questions,...axial.questions,...expansion.flatMap(item => item.questions)],
 })
 // Keep the full catalog for record lookups and coverage. Learning routes use this view.
