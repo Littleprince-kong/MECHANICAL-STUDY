@@ -1,0 +1,15 @@
+{
+  "intervalDays": [1, 3, 7, 14, 30],
+  "delayHours": 24,
+  "weights": { "first": 1, "delayed": 1.5, "hinted": 0.25, "sameDay": 0 },
+  "prerequisiteThreshold": 0.6,
+  "nearExamDays": 21,
+  "middleProgress": 0.4,
+  "mix": {
+    "early": { "new": 60, "review": 30, "practice": 10 },
+    "middle": { "new": 40, "review": 35, "practice": 25 },
+    "exam": { "new": 10, "review": 30, "practice": 60 }
+  },
+  "dailyMinimum": 1,
+  "dailyRecommended": [3, 6]
+}

@@ -1,0 +1,302 @@
+{
+  "concepts": [
+    {
+      "unit": "axial",
+      "source": "openstax-up1-12-3",
+      "status": "verified",
+      "id": "axial-strain",
+      "title": "공칭 축변형률",
+      "definition": "원래 표점 거리로 나눈 표점 거리의 변화량이다.",
+      "simple": "길이가 1,000 mm인 봉이 1 mm 늘어나면 변형률은 0.001이다.",
+      "principle": "인장을 양으로 정의할 때 길이가 증가하면 양의 값이다. 길이 변화가 국부적으로 다르면 이 값은 표점 구간의 평균이다.",
+      "condition": "공칭 길이 변형률이다. 변형 전과 변형 후의 같은 두 표점을 비교한다.",
+      "application": "인장 시험에서 신율계의 변위를 표점 길이로 나눠 응력–변형률 곡선의 가로축을 얻는다.",
+      "caution": "변형 후 길이를 분모로 사용하지 않는다.",
+      "confusion": "공칭 변형률은 초기 길이 기준이며 진변형률은 길이 변화의 증분을 현재 길이로 나눠 적분한다.",
+      "formulaIds": [
+        "f-axial-strain"
+      ],
+      "questionIds": [
+        "axial-strain-sign",
+        "axial-strain-micro",
+        "axial-series-displacement"
+      ]
+    },
+    {
+      "unit": "axial",
+      "source": "openstax-up1-12-3",
+      "status": "verified",
+      "id": "axial-stiffness",
+      "title": "축강성",
+      "definition": "일정한 선형 탄성 범위에서 축 방향 변위당 필요한 하중이다.",
+      "simple": "같은 재료라도 더 굵고 짧은 봉은 축하중에서 변형이 작다.",
+      "principle": "축방향 탄성 변형식을 하중과 변위의 비로 정리하면 단면적과 영률의 곱을 길이로 나눈 값이 된다.",
+      "condition": "곧은 균일 단면 봉의 작은 일축 선형 탄성 변형을 가정한다. 접합부 유연성과 좌굴은 별도 검토한다.",
+      "application": "이송 스테이지의 타이로드가 작업 하중에서 허용 변위 이내인지 평가한다.",
+      "caution": "굴곡과 접합부 유격이 작다는 전제가 필요하다.",
+      "confusion": "영률은 재료 물성이고 축강성은 길이와 단면에도 의존한다.",
+      "formulaIds": [
+        "f-axial-stiffness"
+      ],
+      "questionIds": [
+        "axial-stiffness-load",
+        "axial-series-stiffness"
+      ]
+    },
+    {
+      "unit": "axial",
+      "source": "openstax-up1-12-3",
+      "status": "verified",
+      "id": "axial-series",
+      "title": "직렬 봉의 축변형",
+      "definition": "같은 축에서 연결한 여러 봉 구간의 축변형을 부호와 함께 합산하는 방법이다.",
+      "simple": "한 구간이 늘고 다른 구간이 줄면 끝점의 움직임은 두 변형의 차이다.",
+      "principle": "각 구간에서 일축 응력과 훅 법칙으로 계산한 끝점 간 상대 변위를 합산하면 전체 상대 변위를 얻는다. 중간에 외력이 있으면 절단 평형으로 구간별 축력을 먼저 구한다.",
+      "condition": "각 구간의 축력·면적·영률은 구간 내 일정하며, 변형은 작고 선형 탄성이다. 접합부 미끄럼과 열변형이 없다.",
+      "application": "단면이 바뀌는 인장용 스터드에서 어깨부와 가는 몸통의 변형을 따로 계산해 클램프 유연성을 추정한다.",
+      "caution": "중간 외력이 없을 때만 직렬 구간의 축력 크기가 같다는 가정을 적용한다.",
+      "confusion": "병렬 연결에서는 일반적으로 연결판 양단의 변위가 같고 하중이 나뉜다.",
+      "formulaIds": [
+        "f-axial-series"
+      ],
+      "questionIds": [
+        "axial-series-displacement",
+        "axial-series-stiffness",
+        "axial-series-stepped"
+      ]
+    }
+  ],
+  "formulas": [
+    {
+      "unit": "axial",
+      "source": "openstax-up1-12-3",
+      "status": "verified",
+      "id": "f-axial-strain",
+      "title": "공칭 축변형률",
+      "lhs": "\\varepsilon",
+      "rhs": "\\Delta L/L_0",
+      "latex": "\\varepsilon=\\Delta L/L_0",
+      "symbols": "ε: 공칭 축변형률, ΔL: 표점 거리 변화량, L₀: 초기 표점 거리",
+      "units": "ε: 무차원, ΔL과 L₀: 같은 길이 단위(예: mm)",
+      "condition": "공칭 길이 변형률이다. 변형 전과 변형 후의 같은 두 표점을 비교한다.",
+      "example": "0.30 mm ÷ 150 mm = 0.002 = 2,000 με.",
+      "tip": "1 με는 10⁻⁶이다.",
+      "application": "인장 시험 신율계 데이터를 변형률로 환산한다.",
+      "conceptIds": [
+        "axial-strain"
+      ]
+    },
+    {
+      "unit": "axial",
+      "source": "openstax-up1-12-3",
+      "status": "verified",
+      "id": "f-axial-stiffness",
+      "title": "균일 봉의 축강성",
+      "lhs": "k",
+      "rhs": "AE/L",
+      "latex": "k=AE/L",
+      "symbols": "k: 축강성, A: 단면적, E: 영률, L: 초기 길이",
+      "units": "N·mm 단위계에서 A는 mm², E는 N/mm², L은 mm, k는 N/mm",
+      "condition": "곧은 균일 단면 봉의 작은 일축 선형 탄성 변형을 가정한다. 접합부 유연성과 좌굴은 별도 검토한다.",
+      "example": "100 mm² × 70,000 N/mm² ÷ 350 mm = 20,000 N/mm.",
+      "tip": "영률 E 또는 축강성 k의 단위를 구분한다.",
+      "application": "타이로드의 변위를 예측해 스테이지 축방향 오차 예산을 계산한다.",
+      "conceptIds": [
+        "axial-stiffness"
+      ]
+    },
+    {
+      "unit": "axial",
+      "source": "openstax-up1-12-3",
+      "status": "verified",
+      "id": "f-axial-series",
+      "title": "직렬 봉의 총 축변형",
+      "lhs": "\\delta_{\\mathrm{tot}}",
+      "rhs": "\\sum_i N_i L_i/(A_i E_i)",
+      "latex": "\\delta_{\\mathrm{tot}}=\\sum_i N_i L_i/(A_i E_i)",
+      "symbols": "δtot: 전체 축변형, Nᵢ: 부호 있는 내부 축력, Lᵢ: 구간 길이, Aᵢ: 단면적, Eᵢ: 영률",
+      "units": "Nᵢ: N, Lᵢ: mm, Aᵢ: mm², Eᵢ: N/mm², δtot: mm",
+      "condition": "각 구간의 축력·면적·영률은 구간 내 일정하며, 변형은 작고 선형 탄성이다. 접합부 미끄럼과 열변형이 없다.",
+      "example": "+0.12 mm + (−0.04 mm) = +0.08 mm.",
+      "tip": "각 구간의 응력과 변형에 같은 부호 규약을 쓴다.",
+      "application": "다단 스터드에서 단면별 변형의 기여를 합산한다.",
+      "conceptIds": [
+        "axial-series"
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "unit": "axial",
+      "source": "openstax-up1-12-3",
+      "status": "verified",
+      "id": "axial-strain-sign",
+      "title": "공칭 변형률의 분모와 부호",
+      "prompt": "인장을 양으로 정할 때 봉이 압축되어 짧아졌다. 공칭 축변형률에 대한 설명으로 옳은 것은?",
+      "choices": [
+        "초기 표점 거리로 나누며 음수이다.",
+        "줄어든 표점 거리로 나누며 양수이다.",
+        "초기 표점 거리로 나누며 항상 양수이다.",
+        "단위는 mm이며 음수이다."
+      ],
+      "correct": 0,
+      "difficulty": "기초",
+      "conceptIds": [
+        "axial-strain"
+      ],
+      "formulaIds": [
+        "f-axial-strain"
+      ],
+      "explanation": "길이 변화는 최종 길이에서 초기 길이를 뺀 값이다.",
+      "steps": "음의 길이 변화를 양의 초기 길이로 나눈다.",
+      "conversion": "분자와 분모의 길이 단위가 상쇄된다.",
+      "trap": "길이 변화의 크기만 사용하면 압축 부호가 사라진다.",
+      "type": "concept",
+      "mental": true
+    },
+    {
+      "unit": "axial",
+      "source": "openstax-up1-12-3",
+      "status": "verified",
+      "id": "axial-strain-micro",
+      "title": "변형률을 마이크로스트레인으로 환산",
+      "prompt": "표점 거리 240 mm인 시험편이 0.12 mm 늘어났다. 공칭 축변형률은?",
+      "choices": [
+        "50 με",
+        "500 με",
+        "2,000 με",
+        "5,000 με"
+      ],
+      "correct": 1,
+      "difficulty": "일반",
+      "conceptIds": [
+        "axial-strain"
+      ],
+      "formulaIds": [
+        "f-axial-strain"
+      ],
+      "explanation": "공칭 축변형률은 초기 표점 거리를 기준으로 한다.",
+      "steps": "0.12 ÷ 240 = 0.0005 = 500 με.",
+      "conversion": "무차원 변형률에 10⁶을 곱하면 με 수치가 된다.",
+      "trap": "백분율과 με 변환 계수를 혼동하지 않는다.",
+      "type": "calculation",
+      "mental": true
+    },
+    {
+      "unit": "axial",
+      "source": "openstax-up1-12-3",
+      "status": "verified",
+      "id": "axial-stiffness-load",
+      "title": "축강성으로 필요한 하중 구하기",
+      "prompt": "단면적 80 mm², 길이 400 mm, 영률 200 GPa인 선형 탄성 봉을 0.06 mm 늘리는 데 필요한 인장력은?",
+      "choices": [
+        "240 N",
+        "960 N",
+        "2,400 N",
+        "40,000 N"
+      ],
+      "correct": 2,
+      "difficulty": "일반",
+      "conceptIds": [
+        "axial-stiffness"
+      ],
+      "formulaIds": [
+        "f-axial-stiffness"
+      ],
+      "explanation": "먼저 축강성을 구하고 목표 변위를 곱한다.",
+      "steps": "k = 80 × 200,000 ÷ 400 = 40,000 N/mm. F = 40,000 × 0.06 = 2,400 N.",
+      "conversion": "200 GPa = 200,000 N/mm².",
+      "trap": "40,000은 힘이 아니라 강성이다.",
+      "type": "calculation",
+      "mental": true
+    },
+    {
+      "unit": "axial",
+      "source": "openstax-up1-12-3",
+      "status": "verified",
+      "id": "axial-series-displacement",
+      "title": "부호가 다른 구간의 총 변형률",
+      "prompt": "길이 200 mm와 300 mm인 두 직렬 구간의 길이 변화가 각각 +0.18 mm와 −0.08 mm일 때, 전체 표점 구간의 공칭 축변형률은?",
+      "choices": [
+        "−200 με",
+        "200 με",
+        "360 με",
+        "520 με"
+      ],
+      "correct": 1,
+      "difficulty": "심화",
+      "conceptIds": [
+        "axial-series",
+        "axial-strain"
+      ],
+      "formulaIds": [
+        "f-axial-series",
+        "f-axial-strain"
+      ],
+      "explanation": "구간 변형을 부호와 함께 합산한 뒤 초기 전체 길이로 나눈다.",
+      "steps": "총 변형은 +0.10 mm, 초기 전체 길이는 500 mm다. 0.10 ÷ 500 = 0.0002.",
+      "conversion": "0.0002 × 10⁶ = 200 με.",
+      "trap": "두 변형량의 절댓값을 더하거나 구간별 변형률을 그대로 더하지 않는다.",
+      "type": "calculation",
+      "mental": true
+    },
+    {
+      "unit": "axial",
+      "source": "openstax-up1-12-3",
+      "status": "verified",
+      "id": "axial-series-stiffness",
+      "title": "직렬 연결의 등가 축강성",
+      "prompt": "중간에 외력이 없는 직렬 봉의 두 구간 축강성이 각각 30 kN/mm와 15 kN/mm일 때 등가 축강성은?",
+      "choices": [
+        "10 kN/mm",
+        "15 kN/mm",
+        "22.5 kN/mm",
+        "45 kN/mm"
+      ],
+      "correct": 0,
+      "difficulty": "심화",
+      "conceptIds": [
+        "axial-series",
+        "axial-stiffness"
+      ],
+      "formulaIds": [
+        "f-axial-series",
+        "f-axial-stiffness"
+      ],
+      "explanation": "같은 힘이 두 구간을 통과하고 변위가 합해지므로 유연성이 더해진다.",
+      "steps": "1/k = 1/30 + 1/15 = 1/10 mm/kN. 따라서 k = 10 kN/mm.",
+      "conversion": "두 강성의 단위를 kN/mm로 통일했다.",
+      "trap": "강성을 직접 더하는 식은 같은 변위를 공유하는 병렬 모델에 해당한다.",
+      "type": "calculation",
+      "mental": true
+    },
+    {
+      "unit": "axial",
+      "source": "openstax-up1-12-3",
+      "status": "verified",
+      "id": "axial-series-stepped",
+      "title": "복합 단면 봉의 축변형",
+      "prompt": "중간 외력이 없는 직렬 봉에 12 kN이 작용한다. 구간 1은 L=300 mm, A=120 mm², E=200 GPa이고, 구간 2는 L=200 mm, A=80 mm², E=100 GPa이다. 총 늘어남은?",
+      "choices": [
+        "0.15 mm",
+        "0.30 mm",
+        "0.45 mm",
+        "0.60 mm"
+      ],
+      "correct": 2,
+      "difficulty": "심화",
+      "conceptIds": [
+        "axial-series"
+      ],
+      "formulaIds": [
+        "f-axial-series"
+      ],
+      "explanation": "두 구간에 동일한 인장 축력이 작용하고 길이 변화가 합해진다.",
+      "steps": "δ₁ = 12,000 × 300 ÷ (120 × 200,000) = 0.15 mm. δ₂ = 12,000 × 200 ÷ (80 × 100,000) = 0.30 mm. 합은 0.45 mm.",
+      "conversion": "12 kN = 12,000 N, 1 GPa = 1,000 N/mm².",
+      "trap": "구간별 단면과 영률을 평균 내면 일반적으로 올바른 변형을 얻지 못한다.",
+      "type": "calculation",
+      "mental": false
+    }
+  ]
+}

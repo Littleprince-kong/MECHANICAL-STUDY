@@ -1,0 +1,784 @@
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { useStudyPwa } from './pwa'
+import {
+  ArrowLeft, ArrowRight, BookOpen, Bookmark, CalendarDays, ChartNoAxesColumn, Check, ChevronRight,
+  ClipboardList, Clock3, Cog, Flame, House, PanelRight, RotateCcw, Search, Settings,
+  Sigma, Target, WifiOff, X,
+} from 'lucide-react'
+import { Button } from './components/button'
+import { content as catalog, studyContent as content, difficultyLabel, examRules, units, type Formula, type Question } from './content'
+import { add, backup, dayOffset, localDay, project, receive, studyRecords, guest, legacyScopes, recoverScope, type Progress } from './store'
+import { dueCount, learningState, planLesson, type Learning } from './learning/engine'
+import { ChooseLesson, LearningSummary, Lesson } from './learning/ui'
+
+const tabs = [
+  { id: 'home', title: '홈', icon: House },
+  { id: 'concept', title: '개념', icon: BookOpen },
+  { id: 'formula', title: '공식', icon: Sigma },
+  { id: 'problem', title: '문제', icon: ClipboardList },
+  { id: 'review', title: '복습', icon: RotateCcw },
+] as const
+type Page = typeof tabs[number]['id'] | 'settings' | 'stats' | 'search' | 'lesson' | 'lesson-picker'
+type Route = { page: Page; id: string }
+const pages: Page[] = [...tabs.map(tab => tab.id),'settings','stats','search','lesson','lesson-picker']
+function readRoute(): Route {
+  const [page,id] = location.hash.slice(1).split('/')
+  return { page: pages.includes(page as Page) ? page as Page : 'home', id: id ?? '' }
+}
+const href = (page: Page, id?: string) => '#' + page + (id ? '/' + id : '')
+const go = (page: Page,id?: string) => { location.hash = href(page,id) }
+const dateLabel = (date: number) => new Intl.DateTimeFormat('ko-KR',{ month:'short',day:'numeric' }).format(date)
+const pct = (value: number, whole: number) => whole ? Math.round(value * 100 / whole) : 0
+const rate = (value: number, whole: number) => whole ? pct(value,whole) + '%' : '—'
+const ratingLabels = ['모름','어려움','알고 있음','완벽히 암기']
+const countKeys = ['concept','formula','problem'] as const
+const countLabels = ['개념','공식','문제']
+const icons = [BookOpen,Sigma,ClipboardList]
+const getUnit = (id: string) => units.find(unit => unit.id === id)
+const getSubject = (unit: string) => content.subjects.find(subject => subject.id === getUnit(unit)?.subject)
+const getFormula = (id: string) => content.formulas.find(item => item.id === id)
+const getConcept = (id: string) => content.concepts.find(item => item.id === id)
+const getRecordedQuestion = (id: string) => catalog.questions.find(item => item.id === id)
+const getQuestion = (id: string) => content.questions.find(item => item.id === id)
+
+const RenderMath = lazy(() => import('./components/math-block'))
+function MathBlock({ value }: { value: string }) {
+  return <Suspense fallback={<p className="math" role="status">수식을 불러오는 중…</p>}><RenderMath value={value} /></Suspense>
+}
+function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return <section className={'card ' + className}>{children}</section>
+}
+function Heading({ title, text, action }: { title: string; text?: string; action?: ReactNode }) {
+  return <div className="section-heading"><div><h1>{title}</h1>{text && <p>{text}</p>}</div>{action}</div>
+}
+function Empty({ children }: { children: ReactNode }) { return <p className="empty">{children}</p> }
+function Bar({ value, label }: { value: number; label: string }) {
+  return <progress className="bar" max={100} value={Math.min(100,value)} aria-label={label} />
+}
+function Item({ page, id, title, sub }: { page: Page; id: string; title: string; sub?: string }) {
+  return <a className="item" href={href(page,id)}><span><strong>{title}</strong>{sub && <small>{sub}</small>}</span><ChevronRight size={17} /></a>
+}
+function Source({ id }: { id: string }) {
+  const source = content.sources.find(item => item.id === id)
+  return <p className="source">참고 자료 · {source?.url ? <a href={source.url} target="_blank" rel="noreferrer">{source.title}</a> : source?.title}</p>
+}
+function BookmarkButton({ active, click }: { active: boolean; click: () => void }) {
+  return <Button variant="outline" aria-label="즐겨찾기" aria-pressed={active} onClick={click}>
+    <Bookmark size={18} fill={active ? 'currentColor' : 'none'} />
+  </Button>
+}
+function sevenDays() { return Array.from({ length: 7 },(_,index) => dayOffset(Date.now(),index - 6)) }
+function formatTime(seconds: number) {
+  const minutes = Math.floor(seconds / 60)
+  return minutes >= 60 ? Math.floor(minutes / 60) + '시간 ' + minutes % 60 + '분' : minutes + '분'
+}
+function Week({ progress }: { progress: Progress }) {
+  const rows = sevenDays().map(day => {
+    const data = progress.activity.get(localDay(day))
+    return { day, value: data ? data.concept + data.formula + data.problem : 0 }
+  })
+  const max = Math.max(1,...rows.map(item => item.value))
+  return <div className="week">{rows.map(({ day,value }) =>
+    <div key={day}><strong>{value}</strong><div className="week-track"><i style={{ height: Math.max(4, value / max * 100) + '%' }} /></div>
+      <small>{new Intl.DateTimeFormat('ko-KR',{ weekday:'short' }).format(day)}</small></div>)}</div>
+}
+function Home({ progress, learning }: { progress: Progress; learning: Learning }) {
+  const recommended = planLesson(learning,progress,'')
+  const today = progress.activity.get(localDay())
+  const goal = learning.today ? 100 : 0
+  const dueFormulas = content.formulas.filter(item => (progress.formulas.get(item.id)?.due ?? Infinity) <= Date.now()).length
+  const dueQuestions = [...progress.answers.values()].filter(item => item.unresolved && item.due <= Date.now()).length
+  const dayNumber = (date: string) => Date.parse(date + 'T00:00:00Z') / 86400000
+  const days = progress.settings.date ? dayNumber(progress.settings.date) - dayNumber(localDay()) : undefined
+  const position = progress.position
+  const last = position && (getConcept(position.key) ?? getFormula(position.key) ?? getQuestion(position.key))
+  return <>
+    <Heading title="학습 대시보드" text={new Intl.DateTimeFormat('ko-KR',{ dateStyle:'full' }).format(Date.now())}
+      action={<Button asChild variant="outline"><a href={href('settings')}><Settings size={17} /> 설정</a></Button>} />
+    <section className="hero">
+      <div className="hero-copy"><span className="hero-label"><Target size={17} /> 오늘의 학습 목표</span>
+        <h2>오늘의 추천 레슨</h2>
+        <p>{recommended.reason}</p>
+        <p>오늘 {learning.today}레슨 · 최소 목표 1레슨</p>
+        <Button asChild className="hero-button"><a href={href('lesson')}>학습 시작 <ArrowRight size={17} /></a></Button>
+
+      </div>
+      <div className="goal-ring" style={{ '--goal': goal + '%' } as React.CSSProperties}><div><strong>{goal}%</strong><small>목표 달성률</small></div></div>
+    </section>
+    <div className="actions">
+      <Button asChild variant="outline"><a href={href('lesson-picker')}>레슨 직접 선택</a></Button>
+      {last && position && <Button asChild variant="outline"><a href={href(position.page,position.key)}>마지막 학습 · {last.title}</a></Button>}
+    </div>
+    <div className="summary-grid">
+      {countKeys.map((key,index) => {
+        const Icon = icons[index]
+        return <a className="card metric" href={href(key)} key={key}>
+          <span className="metric-icon"><Icon size={19} /></span><div><p>{countLabels[index]}</p>
+            <strong>{today?.[key] ?? 0}<small> / {progress.settings[key]}</small></strong></div>
+          <Bar value={pct(today?.[key] ?? 0,progress.settings[key])} label={countLabels[index] + ' 목표'} />
+        </a>
+      })}
+    </div>
+    <div className="home-grid">
+      <Card><div className="card-title"><h2>과목별 학습 진도</h2><a href={href('stats')}>상세 통계 <ChevronRight size={16} /></a></div>
+        {content.subjects.map((subject,index) => {
+          const items = content.concepts.filter(item => getSubject(item.unit)?.id === subject.id)
+          const completed = items.filter(item => progress.done.has(item.id)).length
+          return <div className="subject-progress" key={subject.id}><span>{String(index+1).padStart(2,'0')}</span>
+            <div><div><strong>{subject.title}</strong><small>{completed} / {items.length}</small></div><Bar value={pct(completed,items.length)} label={subject.title} /></div></div>
+        })}
+      </Card>
+      <Card><div className="card-title"><h2>최근 7일 학습량</h2><ChartNoAxesColumn size={20} /></div><Week progress={progress} /></Card>
+      <Card><div className="card-title"><h2>오늘 복습</h2><RotateCcw size={19} /></div>
+        <Item page="lesson" id="review" title={'레슨 복습 예정 ' + dueCount(learning) + '개'} />
+        <Item page="review" id="formula" title={'복습 예정 공식 ' + dueFormulas + '개'} />
+        <Item page="review" id="problem" title={'복습 예정 오답 ' + dueQuestions + '개'} /></Card>
+      <Card><div className="card-title"><h2>학습 기록</h2><Clock3 size={19} /></div><div className="quick-stats">
+        <span><Flame size={18} /> 연속 <strong>{learning.streak}일</strong></span><span><Clock3 size={18} /> 누적 <strong>{formatTime(progress.seconds)}</strong></span>
+        <a href={href('settings')}><CalendarDays size={18} /> {days === undefined ? '시험일 설정' : days === 0 ? 'D-Day' : days > 0 ? 'D-' + days : 'D+' + -days}</a>
+      </div></Card>
+    </div>
+  </>
+}
+
+function Outline({ page, id }: Route) {
+  const current = getConcept(id) ?? getFormula(id) ?? getQuestion(id)
+  const subject = current && getSubject(current.unit)
+  return <aside className="outline-panel">
+    <span className="aside-title"><PanelRight size={17} /> {page === 'home' ? '학습 범위' : '과목 목차'}</span>
+    {content.subjects.map(item => <details key={item.id} open={item.id === subject?.id ? true : undefined}>
+      <summary>{item.title}</summary>
+      {item.chapters.map(chapter => <div className="outline-chapter" key={chapter.id}><small>{chapter.title}</small>
+        {chapter.units.map(unit => {
+          const first = (page === 'formula' ? content.formulas : page === 'problem' ? content.questions : content.concepts).find(item => item.unit === unit.id)
+          return first && <a key={unit.id} href={href(page === 'formula' || page === 'problem' ? page : 'concept',first.id)}>{unit.title}</a>
+        })}</div>)}
+    </details>)}
+    <p className="source">공식 출제기준 대조 전 · 검토 필요</p>
+  </aside>
+}
+type Save = (...args: Parameters<typeof add> extends [string,...infer Rest] ? Rest : never) => Promise<void>
+function ConceptPage({ id, progress, save }: { id: string; progress: Progress; save: Save }) {
+  const [filter,setFilter] = useState('all')
+  const selected = getConcept(id)
+  const diagram = content.diagrams.find(item => item.id === selected?.diagram)
+  if (!selected) return <>
+    <Heading title="개념 학습" text="핵심 개념을 읽고 공식과 연습문제로 연결하세요." />
+    <label className="field">보기<select value={filter} onChange={event => setFilter(event.target.value)}>
+      <option value="all">전체 개념</option><option value="favorites">즐겨찾기</option><option value="again">다시 보기</option><option value="incomplete">미완료</option>
+      {content.subjects.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+    </select></label>
+    {(() => {
+      const items = content.concepts.filter(item =>
+        filter === 'all' || (filter === 'favorites' && progress.favorites.has(item.id)) ||
+        (filter === 'again' && progress.again.has(item.id)) || (filter === 'incomplete' && !progress.done.has(item.id)) ||
+        getSubject(item.unit)?.id === filter)
+      return items.length ? <div className="catalog">{items.map(item => <Card key={item.id}>
+        <Item page="concept" id={item.id} title={item.title} sub={getUnit(item.unit)?.title + (progress.done.has(item.id) ? ' · 완료' : '')} /></Card>)}</div> : <Empty>해당하는 개념이 없습니다.</Empty>
+    })()}
+  </>
+  return <>
+    <a className="back" href={href('concept')}><ArrowLeft size={17} /> 개념 목록</a>
+    <Heading title={selected.title} text={getSubject(selected.unit)?.title + ' · ' + getUnit(selected.unit)?.title}
+      action={<BookmarkButton active={progress.favorites.has(id)} click={() => void save({ kind:'favorite',key:id,value:!progress.favorites.has(id) }).catch(() => undefined)} />} />
+    <Card><h2>핵심 정의</h2><p>{selected.definition}</p><p>{selected.simple}</p>
+      {diagram && <figure className="diagram"><svg viewBox="0 20 200 125" role="img" aria-label={diagram.title}>
+        {diagram.shapes.map(shape => <path key={shape} d={shape} fill="none" stroke="currentColor" strokeWidth="2" />)}</svg><figcaption>{diagram.title}</figcaption></figure>}
+      <details className="study-details"><summary>상세 원리와 적용 조건</summary><p>{selected.principle}</p><p>{selected.condition}</p></details>
+      <details className="study-details"><summary>실무 사례와 주의사항</summary><p>{selected.application}</p><p>{selected.caution}</p><p>{selected.confusion}</p></details>
+      <Source id={selected.source} />
+    </Card>
+    <Card><h2>관련 공식 및 연습문제</h2>{selected.formulaIds.filter(getFormula).map(key => {
+      const formula = getFormula(key)!
+      return <div key={key}><MathBlock value={formula.latex} /><p>{formula.symbols}</p><Item page="formula" id={key} title={formula.title} /></div>
+    })}{selected.questionIds.filter(getQuestion).map(key => <Item key={key} page="problem" id={key} title={getQuestion(key)!.title} />)}</Card>
+    <div className="actions"><Button onClick={() => void save({ kind:'concept',key:id,done:!progress.done.has(id) }).catch(() => undefined)}><Check size={18} />
+      {progress.done.has(id) ? '학습 완료 취소' : '학습 완료'}</Button>
+      <Button variant="outline" aria-pressed={progress.again.has(id)} onClick={() => void save({ kind:'again',key:id,value:!progress.again.has(id) }).catch(() => undefined)}>
+        {progress.again.has(id) ? '다시 보기 해제' : '다시 보기'}</Button></div>
+  </>
+}
+function useHotkeys(handler: (event: KeyboardEvent) => void) {
+  useEffect(() => {
+    const callback = (event: KeyboardEvent) => {
+      const target = event.target
+      if (event.defaultPrevented || (target instanceof Element && target.closest('input,textarea,select,[contenteditable]'))) return
+      handler(event)
+    }
+    window.addEventListener('keydown',callback)
+    return () => window.removeEventListener('keydown',callback)
+  },[handler])
+}
+function FormulaCard({ formula, progress, save }: { formula: Formula; progress: Progress; save: Save }) {
+  const [flipped,setFlipped] = useState(false)
+  const [mode,setMode] = useState(false)
+  const [attempt,setAttempt] = useState('')
+  const [blankResult,setBlankResult] = useState('')
+  const [rating,setRating] = useState<number>()
+  const ratingPending = useRef(false)
+  const nextDue = content.formulas.filter(item => item.id !== formula.id &&
+    (progress.formulas.get(item.id)?.due ?? Infinity) <= Date.now())
+    .sort((a,b) => progress.formulas.get(a.id)!.due - progress.formulas.get(b.id)!.due)[0]
+  const nextFormula = nextDue ?? content.formulas[content.formulas.findIndex(item => item.id === formula.id) + 1]
+  const state = progress.formulas.get(formula.id)
+  const normalize = (value: string) => value.normalize('NFKC').replace(/\\Delta/g,'Δ').replace(/[\s*·×_{}]/g,'')
+  useHotkeys(event => {
+    if (event.code === 'Space' && !event.ctrlKey && !event.metaKey && !mode &&
+      !(event.target instanceof Element && event.target.closest('button,a,summary'))) {
+      event.preventDefault()
+      setFlipped(value => !value)
+    }
+  })
+  return <>
+    <a className="back" href={href('formula')}><ArrowLeft size={17} /> 공식 목록</a>
+    <Heading title={formula.title} text={getUnit(formula.unit)?.title} action={<BookmarkButton
+      active={progress.favorites.has(formula.id)} click={() => void save({ kind:'favorite',key:formula.id,value:!progress.favorites.has(formula.id) }).catch(() => undefined)} />} />
+    <div className="actions">
+      <Button variant={mode ? 'outline' : 'default'} onClick={() => setMode(false)}>플래시카드</Button>
+      <Button variant={mode ? 'default' : 'outline'} onClick={() => { setMode(true); setFlipped(false); setBlankResult('') }}>빈칸 채우기</Button>
+    </div>
+    <Card className="flash">
+      {mode && <form onSubmit={event => {
+        event.preventDefault()
+        setBlankResult(normalize(attempt) === normalize(formula.rhs) ? '정답입니다.' : '표준 표기와 비교해 보세요.')
+        setFlipped(true)
+      }}>
+        <MathBlock value={formula.lhs + '=\\boxed{\\phantom{xxx}}'} />
+        <label className="field">등호 오른쪽 수식<input required value={attempt} placeholder="분수는 /를 사용하세요" onChange={event => { setAttempt(event.target.value); setFlipped(false); setBlankResult('') }} /></label>
+        <Button type="submit">답 확인</Button>{blankResult && <p role="status">{blankResult}</p>}
+      </form>}
+      {flipped ? <><MathBlock value={formula.latex} /><p>{formula.symbols}</p>{formula.units && <p>{formula.units}</p>}
+        <dl><dt>적용 조건</dt><dd>{formula.condition}</dd><dt>계산 예제</dt><dd>{formula.example}</dd>{formula.application && <><dt>실무 적용</dt><dd>{formula.application}</dd></>}<dt>암기 팁</dt><dd>{formula.tip}</dd></dl>
+        <Source id={formula.source} />
+      </> : !mode && <><h2>공식과 적용 조건을 떠올려 보세요</h2><p className="keyboard-hint">Space 키로 정답 확인</p></>}
+      {!mode && <Button variant="outline" onClick={() => setFlipped(value => !value)}>{flipped ? '앞면 보기' : '정답 확인'}</Button>}
+    </Card>
+    {flipped && <Card><h2>암기 평가</h2><div className="rating-grid">{ratingLabels.map((label,index) =>
+      <Button key={label} variant="outline" aria-pressed={rating === index} disabled={rating !== undefined} onClick={() => {
+        if (ratingPending.current) return
+        ratingPending.current = true
+        void save({ kind:'formula',key:formula.id,rating:index })
+          .then(() => setRating(index)).catch(() => { ratingPending.current = false })
+      }}>{label}</Button>)}</div>{rating !== undefined && <div className="actions">
+        <p role="status">{ratingLabels[rating]} 평가를 저장했습니다.</p>
+        <Button asChild><a href={nextFormula ? href('formula',nextFormula.id) : href('formula')}>
+          {nextDue ? '다음 복습 공식' : nextFormula ? '다음 공식' : '공식 목록'} <ArrowRight size={17} />
+        </a></Button>
+      </div>}</Card>}
+    {state && <p className="source">다음 복습 · {dateLabel(state.due)} · {ratingLabels[state.rating]}</p>}
+    <Card>{formula.conceptIds.filter(getConcept).map(id => <Item key={id} page="concept" id={id} title={getConcept(id)!.title} sub="관련 개념" />)}</Card>
+  </>
+}
+function FormulaPage({ id, progress, save }: { id: string; progress: Progress; save: Save }) {
+  const [query,setQuery] = useState('')
+  const [mode,setMode] = useState('all')
+  const formula = getFormula(id)
+  if (formula) return <FormulaCard key={formula.id} formula={formula} progress={progress} save={save} />
+  const items = content.formulas.filter(item => (mode === 'all' || progress.favorites.has(item.id)) &&
+    (item.title + ' ' + item.symbols + ' ' + item.latex).toLowerCase().includes(query.trim().toLowerCase()))
+  return <><Heading title="공식 암기" text="플래시카드와 빈칸 문제로 공식을 연습하세요." />
+    <div className="controls"><label className="field">공식 검색<input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="공식명, 기호 검색" /></label>
+      <label className="field">보기<select value={mode} onChange={event => setMode(event.target.value)}><option value="all">전체 공식</option><option value="favorites">즐겨찾기</option></select></label></div>
+    {items.length ? <div className="catalog">{items.map(item => <Card key={item.id}><Item page="formula" id={item.id} title={item.title}
+      sub={progress.formulas.has(item.id) ? '다음 복습 · ' + dateLabel(progress.formulas.get(item.id)!.due) : getUnit(item.unit)?.title} /></Card>)}</div>
+      : <Empty>공식을 찾지 못했습니다.</Empty>}</>
+}
+
+function QuestionFeedback({ question, choice }: { question: Question; choice?: number }) {
+  return <Card className="feedback"><h2>{choice === undefined ? '미응답' : choice === question.correct ? '정답입니다' : '오답입니다'}</h2>
+    <p><strong>정답 · {question.correct + 1}번</strong> {question.choices[question.correct]}</p>
+    <dl><dt>해설</dt><dd>{question.explanation}</dd><dt>풀이 과정</dt><dd>{question.steps}</dd>
+      <dt>단위 변환</dt><dd>{question.conversion}</dd><dt>틀리기 쉬운 이유</dt><dd>{question.trap}</dd></dl>
+    {question.conceptIds.filter(getConcept).map(id => <Item key={id} page="concept" id={id} title={getConcept(id)!.title} sub="관련 개념" />)}
+    {question.formulaIds.filter(getFormula).map(id => <Item key={id} page="formula" id={id} title={getFormula(id)!.title} sub="사용 공식" />)}
+    <Source id={question.source} />
+  </Card>
+}
+
+function shuffle<T>(items: T[]) {
+  const result = [...items]
+  for (let index = result.length - 1; index > 0; index--) {
+    const other = Math.floor(Math.random() * (index + 1))
+    ;[result[index],result[other]] = [result[other],result[index]]
+  }
+  return result
+}
+
+function scoreExam(questions: Question[], choices: Record<string,number>) {
+  const scores = content.subjects.map(subject => {
+    const items = questions.filter(question => getSubject(question.unit)?.id === subject.id)
+    const correct = items.filter(question => choices[question.id] === question.correct).length
+    return { ...subject, correct, total: items.length, score: items.length ? correct * 100 / items.length : 0 }
+  })
+  const average = scores.reduce((sum,item) => sum + item.score,0) / scores.length
+  const failed = scores.filter(item => item.score < examRules.passSubject)
+  return { scores, average, failed, passed: average >= examRules.passAverage && failed.length === 0 }
+}
+
+function ProblemRun({ questions, exam, progress, save, leave, visit }: {
+  questions: Question[]; exam: boolean; progress: Progress; save: Save; leave: () => void; visit: (id: string) => void
+}) {
+  const [index,setIndex] = useState(0)
+  const [choices,setChoices] = useState<Record<string,number>>({})
+  const [submitted,setSubmitted] = useState(new Set<string>())
+  const [marked,setMarked] = useState(new Set<string>())
+  const [ended,setEnded] = useState(false)
+  const [memo,setMemo] = useState('')
+  const [deadline] = useState(() => Date.now() + Math.ceil(questions.length * examRules.minutesPerSubject / examRules.itemsPerSubject) * 60000)
+  const [now,setNow] = useState(Date.now)
+  const [saving,setSaving] = useState(false)
+  const [saveError,setSaveError] = useState(false)
+  const lock = useRef(false)
+  const feedback = useRef<HTMLDivElement>(null)
+  const questionStart = useRef<HTMLHeadingElement>(null)
+  const focusAfterChange = useRef<'question' | 'feedback'>(undefined)
+  const question = questions[index]
+  const chosen = choices[question.id]
+  const answered = submitted.has(question.id) || ended
+  useLayoutEffect(() => {
+    if (focusAfterChange.current === 'question') questionStart.current?.focus()
+    if (focusAfterChange.current === 'feedback') feedback.current?.focus()
+    focusAfterChange.current = undefined
+  },[index,answered])
+  const jump = (target: number) => {
+    if (lock.current) return
+    const next = Math.min(questions.length - 1,Math.max(0,target))
+    if (next === index) return
+    focusAfterChange.current = 'question'
+    setIndex(next)
+  }
+  const pick = (choice: number) => {
+    if (!answered && !lock.current && (!exam || Date.now() < deadline))
+      setChoices(previous => ({ ...previous, [question.id]: choice }))
+  }
+  const submit = async () => {
+    if (lock.current || ended || (!exam && (chosen === undefined || answered))) return
+    lock.current = true
+    setSaving(true)
+    setSaveError(false)
+    try {
+      if (exam) {
+        const answerEvents = questions.filter(item => choices[item.id] !== undefined).map(item =>
+          ({ kind:'answer' as const,key:item.id,choice:choices[item.id],correct:choices[item.id] === item.correct }))
+        await save({ kind:'exam',key:'practice',choices,questions:questions.map(item => item.id) },...answerEvents)
+        setEnded(true)
+      } else {
+        await save({ kind:'answer',key:question.id,choice:chosen,correct:chosen === question.correct })
+        focusAfterChange.current = 'feedback'
+        setSubmitted(previous => new Set(previous).add(question.id))
+      }
+    } catch {
+      setSaveError(true)
+    } finally {
+      setSaving(false)
+      lock.current = false
+    }
+  }
+  useEffect(() => {
+    if (!exam || ended) return
+    const timer = setInterval(() => setNow(Date.now()),1000)
+    return () => clearInterval(timer)
+  },[exam,ended])
+  useEffect(() => {
+    if (exam && now >= deadline && !ended && !saveError) void submit()
+  },[now,exam,deadline,ended,saveError])
+  useEffect(() => { if (!exam) visit(question.id) },[question.id,exam])
+  useHotkeys(event => {
+    if (event.ctrlKey || event.altKey || event.metaKey) return
+    if (/^[1-4]$/.test(event.key)) { event.preventDefault(); pick(Number(event.key) - 1) }
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault()
+      jump(index + (event.key === 'ArrowLeft' ? -1 : 1))
+    }
+  })
+  const remaining = Math.max(0,Math.ceil((deadline - now) / 1000))
+  const score = ended ? scoreExam(questions,choices) : undefined
+  return <>
+    <Button variant="ghost" onClick={leave}><ArrowLeft size={17}/> 문제 설정</Button>
+    <Heading title={exam ? '연습 모의고사' : 'CBT 문제풀이'}
+      text={(index + 1) + ' / ' + questions.length + ' · ' + (question.mental ? '암산 가능' : '계산 필요')}
+      action={exam && !ended ? <strong className="timer" aria-label="남은 시간">{Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2,'0')}</strong> : undefined} />
+    {score && <Card><h2>{score.passed ? '연습 기준 합격' : '연습 기준 미달'} · 평균 {score.average.toFixed(1)}점</h2>
+      {score.scores.map(item => <p key={item.id}>{item.title} · {item.score.toFixed(1)}점 ({item.correct}/{item.total}) {score.failed.includes(item) && '· 과락'}</p>)}</Card>}
+    {exam && <Card><div className="card-title"><h2>문항 이동</h2><span>{Object.keys(choices).length}개 응답</span></div><div className="number-grid">
+      {questions.map((item,i) => <Button type="button" key={item.id} variant={i === index ? 'default' : 'outline'}
+        className={choices[item.id] !== undefined ? 'number-answered' : ''} aria-label={String(i+1) + '번' + (marked.has(item.id) ? ' 표시됨' : '')}
+        aria-current={i === index ? 'step' : undefined} onClick={() => jump(i)}>{i+1}{marked.has(item.id) && '•'}</Button>)}
+    </div></Card>}
+    <div className="problem-grid"><Card><div className="card-title"><span className="tag">{getUnit(question.unit)?.title} · {difficultyLabel(question.difficulty)}</span>
+      <BookmarkButton active={progress.favorites.has(question.id)}
+        click={() => void save({ kind:'favorite',key:question.id,value:!progress.favorites.has(question.id) }).catch(() => undefined)} /></div>
+      <h2 className="question-prompt" ref={questionStart} tabIndex={-1}>{question.prompt}</h2>
+      <div className="choices" role="group" aria-label="답안 선택">
+        {question.choices.map((choice,i) => <Button key={choice} variant="outline" aria-pressed={chosen === i}
+          className={answered ? i === question.correct ? 'correct-choice' : chosen === i ? 'chosen-wrong' : 'answered-choice' : ''}
+          disabled={answered || saving} onClick={() => pick(i)}><span>{i+1}</span>{choice}{answered && i === question.correct && <span className="answer-mark">정답</span>}{answered && i === chosen && i !== question.correct && <span className="answer-mark">내 답</span>}</Button>)}
+      </div>
+      <div className="actions problem-actions"><Button variant="outline" disabled={index === 0} onClick={() => jump(index - 1)}>이전</Button>
+        <Button variant="outline" disabled={index === questions.length - 1} onClick={() => jump(index + 1)}>다음</Button>
+        {exam && !ended && <Button variant="outline" aria-pressed={marked.has(question.id)} onClick={() => setMarked(previous => {
+          const next = new Set(previous)
+          if (next.has(question.id)) next.delete(question.id)
+          else next.add(question.id)
+          return next
+        })}>마킹</Button>}
+        {!answered && <Button disabled={saving || (!exam && chosen === undefined)} onClick={() => void submit()}>{exam ? '시험 제출' : '정답 제출'}</Button>}
+      </div>
+      {saveError && <p role="alert">저장하지 못했습니다. 제출을 다시 누르세요.</p>}
+    </Card>
+    {answered && <div className="question-feedback" ref={feedback} tabIndex={-1} aria-label="풀이 결과">
+      <QuestionFeedback question={question} choice={chosen} />
+      {!exam && <Button className="continue-problem" onClick={index < questions.length - 1 ? () => jump(index + 1) : leave}>
+        {index < questions.length - 1 ? '다음 문제' : '문제 설정으로'} <ArrowRight size={17} />
+      </Button>}
+    </div>}
+    <Card className="problem-tools"><h2>풀이 도구</h2>
+      {(!exam || ended) && <details className="study-details"><summary>관련 공식</summary>{question.formulaIds.filter(getFormula).map(id => {
+        const formula = getFormula(id)!
+        return <div key={id}><MathBlock value={formula.latex} /><p>{formula.symbols}</p></div>
+      })}</details>}
+      <label className="field">계산 메모<textarea rows={5} value={memo} onChange={event => setMemo(event.target.value)} placeholder="계산 과정 기록" /></label>
+      <p className="source keyboard-hint">1–4 답안 선택 · ← → 문항 이동</p>
+    </Card></div>
+  </>
+}
+const modes = [
+  ['subject','과목별'],['unit','단원별'],['random','랜덤'],['wrong','오답'],
+  ['favorite','즐겨찾기'],['calculation','계산'],['concept','개념'],['exam','모의고사'],
+] as const
+function Problems({ id, progress, save, visit }: { id: string; progress: Progress; save: Save; visit: (id: string) => void }) {
+  const [mode,setMode] = useState('random')
+  const activeUnits = units.filter(unit => content.questions.some(item => item.unit === unit.id))
+  const activeSubjects = content.subjects.filter(subject => activeUnits.some(unit => unit.subject === subject.id))
+  const [subject,setSubject] = useState(activeSubjects[0]?.id ?? '')
+  const [unit,setUnit] = useState(activeUnits[0]?.id ?? '')
+  const [difficulty,setDifficulty] = useState('all')
+  const [mental,setMental] = useState('all')
+  const [count,setCount] = useState('5')
+  const [run,setRun] = useState<{ questions: Question[]; exam: boolean }>()
+  const direct = getQuestion(id)
+  const bank = content.questions.filter(item => {
+    if (mode === 'exam') return true
+    if (difficulty !== 'all' && difficultyLabel(item.difficulty) !== difficulty) return false
+    if (mental === 'mental' && !item.mental || mental === 'calculator' && item.mental) return false
+    switch (mode) {
+      case 'subject': return getSubject(item.unit)?.id === subject
+      case 'unit': return item.unit === unit
+      case 'wrong': return (progress.answers.get(item.id)?.misses ?? 0) > 0
+      case 'favorite': return progress.favorites.has(item.id)
+      case 'calculation': case 'concept': return item.type === mode
+      default: return true
+    }
+  })
+  const resourceCount = Math.min(...content.subjects.map(item => bank.filter(question => getSubject(question.unit)?.id === item.id).length))
+  const examCount = Math.min(examRules.practiceItemsPerSubject,resourceCount)
+  if (direct || run) return <ProblemRun key={direct?.id ?? 'session'} questions={direct ? [direct] : run!.questions}
+    exam={direct ? false : run!.exam} progress={progress} save={save} visit={visit}
+    leave={() => { setRun(undefined); go('problem') }} />
+  return <>
+    <Heading title="문제풀이" text="과목이나 유형을 선택해 4지선다 문제를 푸세요." />
+    <Card><h2>학습 모드</h2><div className="actions">{modes.map(([key,title]) => <Button key={key}
+      variant={mode === key ? 'default' : 'outline'} onClick={() => setMode(key)}>{title}</Button>)}</div>
+      {mode === 'exam' ? examCount === 0 ? <p>모든 과목에 검증된 문제가 준비되면 모의고사를 시작할 수 있습니다.</p> : <p>과목당 {examCount}문항 · 총 {examCount * content.subjects.length}문항 · 연습용 기준으로 채점합니다.</p>
+        : <div className="controls">
+          {mode === 'subject' && <label className="field">과목<select value={subject} onChange={event => setSubject(event.target.value)}>
+            {activeSubjects.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>}
+          {mode === 'unit' && <label className="field">단원<select value={unit} onChange={event => setUnit(event.target.value)}>
+            {activeUnits.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>}
+          <label className="field">난이도<select value={difficulty} onChange={event => setDifficulty(event.target.value)}>
+            <option value="all">전체</option>{['기초','일반','심화'].map(level => <option key={level}>{level}</option>)}
+          </select></label>
+          <label className="field">문제 수<select value={count} onChange={event => setCount(event.target.value)}>
+            {[5,10,20,'전체'].map(value => <option key={value}>{value}</option>)}</select></label>
+          <label className="field">계산 유형<select value={mental} onChange={event => setMental(event.target.value)}>
+            <option value="all">모두</option><option value="mental">암산 가능</option><option value="calculator">계산 필요</option></select></label>
+        </div>}
+      <p>선택 가능한 문제 {bank.length}개 · 직접 제작 연습문제</p>
+      <Button disabled={bank.length === 0 || (mode === 'exam' && examCount === 0)} onClick={() => {
+        const limit = count === '전체' ? bank.length : Number(count)
+        const questions = mode === 'exam' ? content.subjects.flatMap(item =>
+          shuffle(bank.filter(question => getSubject(question.unit)?.id === item.id)).slice(0,examCount))
+          : (mode === 'random' ? shuffle(bank) : bank).slice(0,limit)
+        setRun({ questions, exam: mode === 'exam' })
+      }}>문제 시작 <ArrowRight size={17} /></Button>
+    </Card>
+  </>
+}
+
+function Review({ id, progress }: { id: string; progress: Progress }) {
+  const mode = id === 'problem' || id === 'concept' ? id : 'formula'
+  const [dueOnly,setDueOnly] = useState(false)
+  const now = Date.now()
+  const wrong = content.questions.filter(item => {
+    const state = progress.answers.get(item.id)
+    return state?.misses && (!dueOnly || state.unresolved && state.due <= now)
+  })
+  const formulas = content.formulas.filter(item => {
+    const state = progress.formulas.get(item.id)
+    return state && (!dueOnly || state.due <= now)
+  }).sort((a,b) => progress.formulas.get(a.id)!.due - progress.formulas.get(b.id)!.due)
+  const concepts = content.concepts.filter(item => progress.again.has(item.id))
+  const weak = units.map(unit => ({
+    ...unit, misses: wrong.filter(question => question.unit === unit.id)
+      .reduce((sum,question) => sum + (progress.answers.get(question.id)?.misses ?? 0),0),
+  })).filter(unit => unit.misses).sort((a,b) => b.misses - a.misses)
+  return <><Heading title="복습" text="공식 복습 일정과 오답 기록을 확인하세요." />
+    <div className="actions">{[['formula','공식 복습'],['problem','오답노트'],['concept','다시 볼 개념']].map(([key,label]) =>
+      <Button asChild key={key} variant={mode === key ? 'default' : 'outline'}><a href={href('review',key)}>{label}</a></Button>)}</div>
+    {mode !== 'concept' && <label className="check"><input type="checkbox" checked={dueOnly} onChange={event => setDueOnly(event.target.checked)} /> 기한이 지난 항목만</label>}
+    {mode === 'formula' && (formulas.length ? <Card>{formulas.map(item =>
+      <Item key={item.id} page="formula" id={item.id} title={item.title} sub={'다음 복습 · ' + dateLabel(progress.formulas.get(item.id)!.due)} />)}</Card>
+      : <Empty>표시할 공식이 없습니다. 공식 카드에서 암기 평가를 남겨 보세요.</Empty>)}
+    {mode === 'problem' && (wrong.length ? <><Card><h2>취약 단원</h2><p>{weak.map(item => item.title + ' ' + item.misses + '회').join(' · ')}</p></Card>
+      {wrong.map(item => {
+        const state = progress.answers.get(item.id)!
+        return <Card key={item.id}><Item page="problem" id={item.id} title={item.title} sub={getUnit(item.unit)?.title + ' · 다시 풀기'} />
+          <p>오답 {state.misses}회 · 마지막 오답 {dateLabel(state.lastMiss)} · 정답률 {rate(state.correct,state.attempts)}</p>
+          <p>{state.unresolved ? '다음 복습 ' + dateLabel(state.due) : '최근 응답 정답'}</p>
+          {item.conceptIds.filter(getConcept).map(id => <Item key={id} page="concept" id={id} title={getConcept(id)!.title} sub="관련 개념" />)}
+          {item.formulaIds.filter(getFormula).map(id => <Item key={id} page="formula" id={id} title={getFormula(id)!.title} sub="관련 공식" />)}
+        </Card>
+      })}</> : <Empty>표시할 오답이 없습니다.</Empty>)}
+    {mode === 'concept' && (concepts.length ? <Card>{concepts.map(item =>
+      <Item key={item.id} page="concept" id={item.id} title={item.title} sub={getUnit(item.unit)?.title} />)}</Card> : <Empty>다시 보기로 표시한 개념이 없습니다.</Empty>)}
+  </>
+}
+
+function Stats({ progress }: { progress: Progress }) {
+  const questions = [...progress.answers.values()]
+  const attempts = questions.reduce((sum,item) => sum + item.attempts,0)
+  const correct = questions.reduce((sum,item) => sum + item.correct,0)
+  const accuracy = (list: Question[]) => list.reduce((acc,item) => {
+    const state = progress.answers.get(item.id)
+    return { total: acc.total + (state?.attempts ?? 0), correct: acc.correct + (state?.correct ?? 0) }
+  },{ total:0,correct:0 })
+  const weakness = units.map(unit => ({ ...unit,...accuracy(catalog.questions.filter(item => item.unit === unit.id)) }))
+    .filter(item => item.total).sort((a,b) => a.correct / a.total - b.correct / b.total || b.total - a.total)
+  const mastered = content.formulas.filter(item => progress.formulas.get(item.id)?.rating === 3).length
+  const completed = content.concepts.filter(item => progress.done.has(item.id)).length
+  return <>
+    <Heading title="학습 통계" text="이 기기에 저장된 학습 기록에서 계산합니다." />
+    <div className="summary-grid">
+      <Card><h2>개념 완료율</h2><strong>{pct(completed,content.concepts.length)}%</strong></Card>
+      <Card><h2>공식 암기율</h2><strong>{pct(mastered,content.formulas.length)}%</strong><p>완벽히 암기 평가 기준</p></Card>
+      <Card><h2>누적 풀이</h2><strong>{attempts}회</strong><p>정답률 {rate(correct,attempts)}</p></Card>
+    </div>
+    <div className="home-grid"><Card><h2>과목별 정답률</h2>{content.subjects.map(subject => {
+      const value = accuracy(catalog.questions.filter(item => getSubject(item.unit)?.id === subject.id))
+      return <p key={subject.id}>{subject.title} · {rate(value.correct,value.total)} ({value.correct}/{value.total})</p>
+    })}</Card><Card><h2>취약 단원 순위</h2>{weakness.length ? weakness.map(unit =>
+      <p key={unit.id}>{unit.title} · {rate(unit.correct,unit.total)} ({unit.correct}/{unit.total})</p>) : <Empty>문제를 풀면 정답률을 표시합니다.</Empty>}</Card>
+      <Card><h2>최근 7일 학습량</h2><Week progress={progress} /></Card>
+      <Card><h2>최근 7일 정답률</h2>{sevenDays().map(at => {
+        const day = progress.activity.get(localDay(at))
+        return <p key={at}>{dateLabel(at)} · {rate(day?.correct ?? 0,day?.problem ?? 0)}</p>
+      })}</Card></div>
+    <Card><h2>모의고사 기록</h2>{progress.exams.length ? progress.exams.map(event => {
+      const score = scoreExam(event.questions.map(getRecordedQuestion).filter((item): item is Question => Boolean(item)),event.choices)
+      return <details className="study-details" key={event.id}><summary>{dateLabel(event.at)} · {score.average.toFixed(1)}점 · {score.passed ? '합격' : '기준 미달'}</summary>
+        {event.questions.map(getQuestion).filter((item): item is Question => Boolean(item)).map(item =>
+          <QuestionFeedback key={item.id} question={item} choice={event.choices[item.id]} />)}</details>
+    }) : <Empty>아직 모의고사 기록이 없습니다.</Empty>}</Card>
+  </>
+}
+
+function SearchPage() {
+  const [query,setQuery] = useState('')
+  const field = useRef<HTMLInputElement>(null)
+  useEffect(() => { field.current?.focus() },[])
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const groups = [
+    { page:'concept' as const, name:'개념', items:content.concepts },
+    { page:'formula' as const, name:'공식', items:content.formulas },
+    { page:'problem' as const, name:'문제', items:content.questions },
+  ].map(group => ({ ...group, items: words.length ? group.items.filter(item => {
+    const linked = 'conceptIds' in item ? item.conceptIds.map(id => getConcept(id)?.title).join(' ') : ''
+    const text = [Object.values(item).join(' '),linked,getUnit(item.unit)?.title,getUnit(item.unit)?.chapter,getSubject(item.unit)?.title].join(' ').toLowerCase()
+    return words.every(word => text.includes(word))
+  }) : [] }))
+  return <><Heading title="통합 검색" text="개념, 공식, 과목, 단원, 문제를 함께 검색하세요." />
+    <label className="field">검색어<input ref={field} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="예: 볼스크류, 굽힘응력, 베르누이" /></label>
+    {words.length > 0 && (groups.some(group => group.items.length) ? groups.filter(group => group.items.length).map(group =>
+      <Card key={group.page}><h2>{group.name} · {group.items.length}개</h2>{group.items.map(item =>
+        <Item key={item.id} page={group.page} id={item.id} title={item.title} sub={getUnit(item.unit)?.title} />)}</Card>) : <Empty>검색 결과가 없습니다.</Empty>)}
+  </>
+}
+
+function SettingsPage({ progress, save }: { progress: Progress; save: Save }) {
+  const scopes = useLiveQuery(legacyScopes) ?? []
+  const [message,setMessage] = useState('')
+  const notify = async (action: () => Promise<void>, success: string) => {
+    setMessage('')
+    try { await action(); setMessage(success) }
+    catch { setMessage('작업에 실패했습니다. 입력값과 연결 상태를 확인해 주세요.') }
+  }
+  const handleSettings = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    const theme = form.get('theme') as Progress['settings']['theme']
+    const value = { theme, date: String(form.get('date')), concept: Number(form.get('concept')),
+      formula: Number(form.get('formula')), problem: Number(form.get('problem')) }
+    void notify(() => save({ kind:'settings',key:'preferences',value }),'설정을 저장했습니다.')
+  }
+  return <><Heading title="설정" text="학습 목표, 화면 및 백업을 관리하세요." />
+    {scopes.length > 0 && <Card><h2>이 기기의 이전 기록</h2>
+      <p>이전에 연결된 학습 기록을 선택해 현재 로컬 기록에 합칠 수 있습니다.</p>
+      {scopes.map(([scope,count]) => <Button key={scope} variant="outline" onClick={() =>
+        void notify(() => recoverScope(scope),'이전 기록을 합쳤습니다.')}>이전 기록 {scope.slice(-6)} · {count}건 가져오기</Button>)}
+    </Card>}
+    <Card><h2>학습 목표 및 화면</h2><form onSubmit={handleSettings} key={JSON.stringify(progress.settings)}>
+      <div className="settings-grid"><label className="field">시험일<input name="date" type="date" defaultValue={progress.settings.date} /></label>
+        <label className="field">화면 테마<select name="theme" defaultValue={progress.settings.theme}>
+          <option value="system">기기 설정</option><option value="light">라이트</option><option value="dark">다크</option></select></label>
+        {countKeys.map((key,index) => <label key={key} className="field">{countLabels[index]} 일일 목표<input min={1} max={100}
+          required name={key} type="number" defaultValue={progress.settings[key]} /></label>)}</div>
+      <Button type="submit">설정 저장</Button>
+    </form></Card>
+    <Card><h2>앱 설치와 오프라인 학습</h2><p>iPhone Safari에서 공유 메뉴를 열고 홈 화면에 추가를 선택하세요.</p>
+      <p>처음 온라인에서 앱을 열고 오프라인 준비 안내가 표시되면 연결 없이 학습할 수 있습니다.</p></Card>
+    <Card><h2>학습 기록 백업</h2><div className="actions">
+      <Button variant="outline" onClick={() => void notify(async () => {
+        const events = await studyRecords(guest)
+        const url = URL.createObjectURL(new Blob([JSON.stringify({ version:1,events },null,2)],{ type:'application/json' }))
+        const link = document.createElement('a')
+        link.href = url; link.download = 'mechanical-study-' + localDay() + '.json'; link.click()
+        setTimeout(() => URL.revokeObjectURL(url),1000)
+      },'백업 파일을 만들었습니다.')}>JSON 내보내기</Button>
+      <label className="button outline file-label">JSON 가져오기<input type="file" accept=".json,application/json" onChange={event => {
+        const file = event.currentTarget.files?.[0]
+        event.currentTarget.value = ''
+        if (!file) return
+        void notify(async () => {
+          const records = backup.parse(JSON.parse(await file.text()))
+          await receive(guest,records.events)
+        },'백업을 병합했습니다.')
+      }} /></label></div>
+    </Card>
+    {message && <p role="status">{message}</p>}
+  </>
+}
+
+export function App() {
+  const [route,setRoute] = useState(readRoute)
+  const [error,setError] = useState('')
+  const [online,setOnline] = useState(navigator.onLine)
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine)
+    window.addEventListener('online',update)
+    window.addEventListener('offline',update)
+    return () => {
+      window.removeEventListener('online',update)
+      window.removeEventListener('offline',update)
+    }
+  },[])
+  const events = useLiveQuery(() => studyRecords(guest),[])
+  const learning = useMemo(() => learningState(events ?? []),[events])
+  const progress = useMemo(() => project(events ?? []),[events])
+  const { needsRefresh, offlineReady, setOfflineReady, applyUpdate, applying, updateError } = useStudyPwa()
+  const save: Save = async (...items) => {
+    try {
+      await add(guest,...items)
+      setError('')
+    } catch (error) {
+      setError('학습 기록을 저장하지 못했습니다. 다시 시도해 주세요.')
+      throw error
+    }
+  }
+  const visit = (page: 'concept' | 'formula' | 'problem',key: string) =>
+    void save({ kind:'position',page,key }).catch(() => undefined)
+  useEffect(() => {
+    const update = () => { setRoute(readRoute()); window.scrollTo(0,0) }
+    window.addEventListener('hashchange',update)
+    return () => window.removeEventListener('hashchange',update)
+  },[])
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const apply = () => {
+      const dark = progress.settings.theme === 'dark' || progress.settings.theme === 'system' && media.matches
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content',dark ? '#141c18' : '#f6f8f7')
+    }
+    apply()
+    media.addEventListener('change',apply)
+    return () => media.removeEventListener('change',apply)
+  },[progress.settings.theme])
+  useEffect(() => {
+    if (route.page === 'concept' && getConcept(route.id)) visit('concept',route.id)
+    if (route.page === 'formula' && getFormula(route.id)) visit('formula',route.id)
+  },[route.page,route.id])
+  useEffect(() => {
+    if (!['concept','formula','problem','review','lesson'].includes(route.page)) return
+    let started = document.visibilityState === 'visible' ? Date.now() : undefined
+    const checkpoint = () => {
+      if (started === undefined) return
+      const now = Date.now()
+      const seconds = Math.min(90,Math.floor((now - started) / 1000))
+      if (!seconds) return
+      started = now
+      void save({ kind:'time',key:'study',seconds }).catch(() => undefined)
+    }
+    const visibility = () => {
+      if (document.visibilityState === 'hidden') {
+        checkpoint()
+        started = undefined
+      } else {
+        started = Date.now()
+      }
+    }
+    const timer = setInterval(checkpoint,30000)
+    document.addEventListener('visibilitychange',visibility)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange',visibility)
+      checkpoint()
+    }
+  },[route.page])
+  useHotkeys(event => {
+    if (((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') || event.key === '/') {
+      event.preventDefault()
+      if (route.page === 'search') document.querySelector<HTMLInputElement>('main input[type="search"]')?.focus()
+      else go('search')
+    }
+  })
+  const page = route.page
+  return <div className="shell">
+    <div className="sidebar"><a className="brand" href={href('home')}><span><Cog size={22} /></span>
+      <div><strong>기계기사 학습</strong><small>일반기계기사</small></div></a>
+      <nav className="nav" aria-label="주 메뉴">{tabs.map(tab => <a key={tab.id} href={href(tab.id)}
+        aria-current={page === tab.id ? 'page' : undefined}><tab.icon size={21} /><span>{tab.title}</span></a>)}</nav>
+      <div className="sidebar-foot"><a href={href('settings')}><Settings size={19} /> <span>설정</span></a></div>
+    </div>
+    <div className="workspace">
+      <header className="topbar">
+        <a className="mobile-brand" href={href('home')}><Cog size={21} /> 기계기사 학습</a>
+        <span className="local-status">{online ? <span className="status-dot" /> : <WifiOff size={16} />}
+          {online ? '로컬 학습' : '오프라인'}</span>
+        <Button asChild variant="outline" className="search-trigger"><a href={href('search')} aria-label="통합 검색">
+          <Search size={18} /><span>통합 검색</span><kbd>⌘ / Ctrl K</kbd></a></Button>
+      </header>
+      <div className="layout">
+        <main id="main">
+          {error && <p role="alert" className="notice">{error}</p>}
+          {needsRefresh && ['home','settings'].includes(page) && <div className="notice" role="status"><span>{updateError ? '업데이트를 완료하지 못했습니다. 다시 시도해 주세요.' : '새 버전을 사용할 수 있습니다.'}</span>
+            <Button disabled={applying} onClick={applyUpdate}>{applying ? '업데이트 중…' : '업데이트'}</Button></div>}
+          {offlineReady && !needsRefresh && page === 'home' && <div className="notice" role="status"><span>오프라인 학습 준비가 완료되었습니다.</span>
+            <Button variant="ghost" aria-label="안내 닫기" onClick={() => setOfflineReady(false)}><X size={16} /></Button></div>}
+          {!events ? <p role="status">학습 기록을 불러오는 중…</p> : <>
+            {page === 'home' && <Home progress={progress} learning={learning} />}
+            {page === 'concept' && <ConceptPage id={route.id} progress={progress} save={save} />}
+            {page === 'formula' && <FormulaPage id={route.id} progress={progress} save={save} />}
+            {page === 'problem' && <Problems key={route.id} id={route.id} progress={progress} save={save} visit={id => visit('problem',id)} />}
+            {page === 'review' && <><Button asChild variant="outline"><a href={href('lesson','review')}>추천 레슨 복습 · {dueCount(learning)}개 예정</a></Button><Review id={route.id} progress={progress} /></>}
+            {page === 'settings' && <SettingsPage progress={progress} save={save} />}
+            {page === 'stats' && <><LearningSummary learning={learning} /><Stats progress={progress} /></>}
+            {page === 'lesson' && <Lesson key={route.id} requested={route.id} learning={learning} progress={progress} save={save} />}
+            {page === 'lesson-picker' && <ChooseLesson />}
+            {page === 'search' && <SearchPage />}
+          </>}
+        </main>
+        <Outline {...route} />
+      </div>
+    </div>
+  </div>
+}
