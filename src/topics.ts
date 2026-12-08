@@ -1,5 +1,5 @@
 export const sources = [
-  { id: 'qnet', title: 'Q-Net 일반기계기사 · 공식 범위 확인 대상', url: 'https://www.q-net.or.kr/crf005.do?id=crf00501&jmCd=1021' },
+  { id: 'qnet', title: 'Q-Net 일반기계기사 · 공식 범위 확인 대상', url: 'https://www.q-net.or.kr/crf005.do?id=crf00503&jmCd=1021' },
   { id: 'statics', title: 'Engineering Statics: Open & Interactive', url: 'https://engineeringstatics.org/' },
   { id: 'physics', title: 'OpenStax University Physics, Volumes 1–2', url: 'https://openstax.org/details/books/university-physics-volume-1' },
   { id: 'design', title: 'Shigley’s Mechanical Engineering Design, 11th ed.' },
@@ -22,8 +22,8 @@ export const subjects = [
     { id: 'mechanics', title: '재료역학', units: [{ id: 'axial', title: '축하중' }, { id: 'beam', title: '굽힘' }, { id: 'twist', title: '비틀림' }] },
   ] },
   { id: 'thermal', title: '열·유체 해석', chapters: [
-    { id: 'heat', title: '열역학과 열전달', units: [{ id: 'energy', title: '상태와 에너지' }, { id: 'transfer', title: '열전달' }] },
-    { id: 'fluids', title: '유체역학', units: [{ id: 'flow', title: '유체 운동' }, { id: 'pressure', title: '압력과 수두' }] },
+    { id: 'heat', title: '열역학과 열전달', units: [{ id: 'energy', title: '상태와 에너지' }, { id: 'processes', title: '기체의 상태변화' }, { id: 'phase-change', title: '증기와 증기표' }, { id: 'thermo-cycles', title: '제2법칙과 사이클' }, { id: 'transfer', title: '열전달' }] },
+    { id: 'fluids', title: '유체역학', units: [{ id: 'fluid-properties', title: '유체 물성' }, { id: 'flow', title: '유체 운동' }, { id: 'pressure', title: '압력과 수두' }, { id: 'losses', title: '관내 유동과 손실' }, { id: 'external-flow', title: '경계층과 외부 유동' }, { id: 'fluid-machines', title: '유체기계와 유량 측정' }] },
   ] },
 ]
 
@@ -35,7 +35,7 @@ type Topic = {
   steps: string; conversion: string; diagram?: string;
 }
 const rows = String.raw`
-clearance|fits|최소 틈새|design|구멍 최소 치수에서 축 최대 치수를 뺀 값|가장 빡빡한 조합의 간격을 구한다.|최악 조건은 작은 구멍과 큰 축의 조합이다.|동일 기준치와 단위의 한계 치수를 사용한다.|가이드 축 조립 가능 여부 확인|음수이면 해당 극한 조합은 죔새다.|최대 틈새는 구멍 최대와 축 최소를 사용한다.|C_{\min}|D_{\min}-d_{\max}|Dmin: 구멍 최소(mm), dmax: 축 최대(mm)|구멍 최소 20.03 mm, 축 최대 20.01 mm|0.02|mm|20.03 − 20.01 = 0.02|같은 mm 단위를 유지한다.|fit
+clearance|fits|최소 틈새|design|구멍 최소 치수에서 축 최대 치수를 뺀 값|가장 작은 구멍과 가장 큰 축의 조합으로 구한다.|최악 조건은 작은 구멍과 큰 축의 조합이다.|동일 기준치와 단위의 한계 치수를 사용한다.|가이드 축 조립 가능 여부 확인|음수이면 해당 극한 조합은 죔새다.|최대 틈새는 구멍 최대와 축 최소를 사용한다.|C_{\min}|D_{\min}-d_{\max}|Dmin: 구멍 최소(mm), dmax: 축 최대(mm)|구멍 최소 20.03 mm, 축 최대 20.01 mm|0.02|mm|20.03 − 20.01 = 0.02|같은 mm 단위를 유지한다.|fit
 gear|drive|기어 속도비|design|종동 기어 톱니 수를 구동 기어 톱니 수로 나눈 값|큰 종동 기어는 느리게 돈다.|맞물림에서 두 피치원의 접선 속도 크기는 같다.|평행축 외접 기어 한 쌍의 회전수 크기를 비교한다.|감속기 첫 단계 선정|외접 기어의 회전 방향은 서로 반대다.|속도비는 토크비와 정의를 섞지 않는다.|i|z_2/z_1|z₁: 구동 잇수, z₂: 종동 잇수(무차원)|구동 20개, 종동 60개|3|무차원|60 ÷ 20 = 3|잇수는 무차원이다.|gears
 torque|drive|토크|statics|회전축에 대한 힘의 모멘트|같은 힘이라도 축에서 멀수록 잘 돌린다.|모멘트 크기는 힘과 회전축에서 작용선까지 수직거리의 곱이다.|한 축에 대한 힘의 모멘트 크기를 구한다.|볼트 체결용 렌치 길이 산정|힘의 작용선까지 수직거리를 사용한다.|에너지와 차원이 같지만 토크는 N·m로 적는다.|M|Fd_\perp|F: 힘(N), d⊥: 수직거리(m)|힘 40 N, 수직거리 0.25 m|10|N·m|40 × 0.25 = 10|거리 250 mm는 0.25 m다.|torque
 shaft-power|drive|축 동력|design|회전축이 단위 시간에 전달하는 일|토크가 그대로면 빨리 돌수록 동력이 크다.|미소 회전에서 한 일은 토크와 회전각의 곱이다.|축과 같은 방향의 토크 성분을 사용한다.|모터의 정격 출력으로 축 토크 환산|rpm을 각속도 단위로 환산한다.|각속도와 분당 회전수를 구분한다.|P|T\omega|T: 토크(N·m), ω: 각속도(rad/s)|토크 10 N·m, 각속도 20 rad/s|200|W|10 × 20 = 200|rpm이 주어지면 2π/60을 곱한다.|

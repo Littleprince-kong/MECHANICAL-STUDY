@@ -240,3 +240,4 @@ nav,.topbar { -webkit-tap-highlight-color: transparent; }
   .problem-tools { grid-column: 2; grid-row: 1 / span 2; }
   .question-feedback { grid-column: 1; }
 }
+.simulation-plot { display:block; width:min(100%,24rem); height:auto; color:var(--accent); margin-top:8px; }

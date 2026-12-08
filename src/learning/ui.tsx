@@ -2,7 +2,7 @@ import { lazy, Suspense, useRef, useState, type FormEvent } from 'react'
 import { Button } from '../components/button'
 import { studyContent } from '../content'
 import { skills, type add, type Progress } from '../store'
-import { concepts, formulaFor, prompts, skillLabels } from './bank'
+import { concepts, formulaFor, lessonGroup, lessonGroups, prompts, skillLabels } from './bank'
 import { checkAnswer, dueCount, mastery, planLesson, rules, stateKey, type Learning } from './engine'
 
 type Save = (...items: Parameters<typeof add> extends [string, ...infer Items] ? Items : never) => Promise<void>
@@ -16,9 +16,12 @@ const title = (id: string) => concepts.find(item => item.id === id)?.title ?? '�
 export function ChooseLesson() {
   return <section className="card">
     <h2>레슨 직접 선택</h2>
-    <p>구조 해석 · 재료역학 · 응력과 변형률</p>
-    {concepts.map(item => <a key={item.id} className="item" href={'#lesson/' + item.id}>{item.title}</a>)}
-    <a className="item" href="#lesson/diagnosis">선택 진단 · 재료역학</a>
+    {Object.entries(lessonGroups).map(([group,label]) => <details className="study-details" key={group} open={group === 'thermo' || group === 'fluids'}>
+      <summary>{label}</summary>
+      {concepts.filter(item => lessonGroup(item.id) === group).map(item =>
+        <a key={item.id} className="item" href={'#lesson/' + item.id}>{item.title}</a>)}
+      <a className="item" href={'#lesson/diagnosis-'+group}>선택 진단 · {label}</a>
+    </details>)}
     <a className="item" href="#concept">다른 과목과 단원 둘러보기</a>
   </section>
 }
@@ -41,6 +44,7 @@ export function Lesson({ requested, learning, progress, save }: {
   const concept = concepts.find(item => item.id === plan.id)!
   const substitution = formulaFor(concept.id)
   const formula = current && formulaFor(current.concept)
+  const graph = studyContent.diagrams.find(item => item.id === current?.graph)
   const diagram = studyContent.diagrams.find(item => item.id === concept.diagram)
 
   async function record(task: () => Promise<void>) {
@@ -59,7 +63,7 @@ export function Lesson({ requested, learning, progress, save }: {
       (current.skill === 'recall' ? '공식 표기 또는 인출 오류' : '입력값·단위 또는 계산 오류')
     void record(async () => {
       await save({ kind:'lesson-answer',key:current.id,concept:current.concept,skill:current.skill,session,
-        correct,hinted,diagnosis:plan.mode === 'diagnosis',errorType })
+        correct,hinted:hinted || Boolean(current.guided),diagnosis:plan.mode === 'diagnosis',errorType })
       setFeedback({ correct,errorType })
       setScores(previous => [...previous,correct])
     })
@@ -80,7 +84,7 @@ export function Lesson({ requested, learning, progress, save }: {
   }
 
   return <>
-    <div className="section-heading"><div><h1>{plan.mode === 'diagnosis' ? '재료역학 초기 진단' : title(plan.id)}</h1>
+    <div className="section-heading"><div><h1>{plan.mode === 'diagnosis' ? '초기 진단' : title(plan.id)}</h1>
       <p>{plan.mode === 'new' ? '신규 학습' : plan.mode === 'review' ? '복습' : plan.mode === 'practice' ? '실전 연습' : '선택 진단'} · 약 3~5분</p>
     </div></div>
     <section className="card">
@@ -106,6 +110,10 @@ export function Lesson({ requested, learning, progress, save }: {
     </section> : current && <section className="card">
       <h2>{skillLabels[current.skill]}</h2><p>{current.text}</p>
       {current.skill === 'recall' && <Equation value={formula.lhs + '=\\boxed{\\phantom{xxx}}'} />}
+      {current.guided && <><p>공식 제공 · 적용 계산</p><Equation value={formula.latex} /></>}
+      {graph && <figure className="diagram"><svg viewBox="0 20 200 125" role="img" aria-label="가로축 체적 V, 세로축 압력 P">
+        {graph.shapes.map(path => <path key={path} d={path} fill="none" stroke="currentColor" strokeWidth="2" />)}
+        <text x="11" y="37">P</text><text x="179" y="144">V</text></svg><figcaption>가로축 체적 V · 세로축 압력 P</figcaption></figure>}
       <form onSubmit={submit} key={current.id}>
         {current.choices ? <div className="choices" role="group" aria-label="답안 선택">{current.choices.map(([label]) =>
           <Button key={label} type="button" variant="outline" disabled={busy || Boolean(feedback)} aria-pressed={input === label}
@@ -146,8 +154,8 @@ export function LearningSummary({ learning }: { learning: Learning }) {
     <p>오늘 {learning.today}/{rules.dailyMinimum}레슨 · 연속 {learning.streak}일 · 최근 7일 목표 달성 {learning.week}/7일</p>
     <p>권장 {rules.dailyRecommended.join('~')}레슨 · 복습 예정 기술 {dueCount(learning)}개</p>
     <dl>{metrics.map(([label,[yes,total]]) => <div key={label}><dt>{label}</dt><dd>{percent(yes,total)}</dd></div>)}</dl>
-    <h2>단원 숙달도</h2><p>응력과 변형률 · 응답 기록 {learning.dates.size}/{concepts.length}개 개념 · Q-Net 공식 범위 대조 대기</p>
-    <p>{completed === measured.size ? '파일럿 단원 목표 달성' : '파일럿 단원 학습 중'} · 측정 가능한 기술 {completed}/{measured.size} 기준 충족</p>
+    <h2>단원 숙달도</h2><p>검증 레슨 · 응답 기록 {learning.dates.size}/{concepts.length}개 개념 · Q-Net 공식 범위 대조 대기</p>
+    <p>{completed === measured.size ? '공개 레슨 목표 달성' : '공개 레슨 학습 중'} · 측정 가능한 기술 {completed}/{measured.size} 기준 충족</p>
     {concepts.map(item => {
       const states = skills.map(skill => learning.states.get(stateKey(item.id,skill))).filter(state => state !== undefined)
       const next = Math.min(...states.map(state => state.due))

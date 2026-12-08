@@ -1,5 +1,5 @@
 import { localDay, dayOffset, skills, type Progress, type Skill, type StudyEvent } from '../store'
-import { concepts, prerequisites, prompts, type Prompt } from './bank'
+import { concepts, lessonGroup, lessonGroups, prerequisites, prompts, type Prompt } from './bank'
 import rules from './rules.json'
 
 export { rules }
@@ -108,22 +108,24 @@ export function planLesson(state: Learning,progress: Progress,requested: string,
   }).sort((a,b) => b.score - a.score)
   const automatic = requested === '' || requested === 'review'
   const recommended = (requested === 'review' ? candidates.find(item => item.mode === 'review') : candidates[0]) ?? candidates[0]
-  const mode: Mode | 'diagnosis' = requested === 'diagnosis' ? 'diagnosis' : automatic ? recommended.mode : state.dates.has(requested) ? 'practice' : 'new'
+  const diagnostic = requested === 'diagnosis' || Object.keys(lessonGroups).some(group => requested === 'diagnosis-'+group)
+  const diagnosisGroup = requested === 'diagnosis' ? 'structure' : requested.slice(10)
+  const mode: Mode | 'diagnosis' = diagnostic ? 'diagnosis' : automatic ? recommended.mode : state.dates.has(requested) ? 'practice' : 'new'
   const id = automatic ? recommended.id : Object.hasOwn(prerequisites,requested) ? requested : fallback
   const available = (concept: string) => prompts.filter(item => item.concept === concept)
   const byPriority = (a: Prompt,b: Prompt) => {
     const rank = (item: Prompt) => Number(due(item.concept).includes(item.skill)) * 100 +
-      Number(state.errors.has(stateKey(item.concept,item.skill))) * 25 + Number(!state.seen.has(item.id)) * 12
+      Number(state.errors.has(stateKey(item.concept,item.skill))) * 25 + Number(!state.seen.has(item.id)) * 12 + Number(Boolean(item.numeric && !item.guided)) * 2
     return rank(b) - rank(a) || (state.seen.get(a.id)?.at ?? 0) - (state.seen.get(b.id)?.at ?? 0)
   }
   let items: Prompt[]
   if (mode === 'diagnosis') {
-    items = concepts.flatMap(concept => available(concept.id).filter(item => ['concept','selection','calculation'].includes(item.skill)).slice(0,1))
+    items = concepts.filter(concept => lessonGroup(concept.id) === diagnosisGroup).flatMap(concept => available(concept.id).filter(item => ['concept','selection'].includes(item.skill)).slice(0,1)).slice(0,5)
   } else if (mode === 'new') {
     items = [
       available(id).find(item => item.skill === 'concept' || item.skill === 'selection'),
       available(id).find(item => item.skill === 'recall'),
-      available(id).find(item => item.numeric),
+      available(id).find(item => item.numeric) ?? available(id).find(item => item.skill === 'calculation'),
     ].filter((item): item is Prompt => Boolean(item))
   } else {
     const pool = available(id).sort(byPriority)
@@ -138,7 +140,7 @@ export function planLesson(state: Learning,progress: Progress,requested: string,
     }
     items = other ? [...chosen.slice(0,2),other] : chosen
   }
-  const reason = mode === 'diagnosis' ? '검증된 재료역학 기초 문항으로 시작점을 확인합니다.' :
+  const reason = mode === 'diagnosis' ? '선택한 영역의 검증된 기초 문항으로 시작점을 확인합니다.' :
     mode === 'review' && due(id).length ? '복습 기한이 지난 기술을 먼저 연습합니다.' :
     weak(id) || legacyWeak(id) ? '최근 오답과 연결된 기술을 다시 확인합니다.' :
     mode === 'new' ? '아직 독립 응답이 적은 개념입니다. 예제를 읽고 인출과 계산을 연습합니다.' :

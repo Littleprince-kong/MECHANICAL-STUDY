@@ -1,16 +1,41 @@
-import { studyContent } from '../content'
+import { expansion } from '../units/heat-fluids'
+import { studyContent, units } from '../content'
 import type { Skill } from '../store'
 
 export type Prompt = {
   id: string; concept: string; skill: Skill; text: string; answer: string
   choices?: [string, string][]; explanation: string; hint: string
-  numeric?: boolean
+  numeric?: boolean; guided?: boolean; graph?: string
 }
 export const prerequisites: Record<string,string[]> = {
   'normal-stress': [], 'axial-strain': [], extension: ['normal-stress','axial-strain'],
   'axial-stiffness': ['extension'], 'axial-series': ['extension'],
+  ...Object.fromEntries(expansion.map(item => [item.concept.id,[]])),
+  gas:[], heat:[], conduction:['heat'], continuity:[], bernoulli:['continuity'],
+  'boundary-work':['gas'], 'closed-first-law':['boundary-work'], 'ideal-internal-energy':['gas'],
+  'isothermal-pressure':['gas'], 'isochoric-gas':['gas'], 'rankine-efficiency':['steam-quality'],
+  'entropy-transfer':['closed-first-law'], 'carnot-efficiency':['entropy-transfer'],
+  'otto-efficiency':['isothermal-pressure'], 'refrigerator-cop':['closed-first-law'],
+  'flow-area-ratio':['continuity'], 'reynolds-pipe':['dynamic-viscosity'], 'reynolds-similarity':['reynolds-pipe'],
+  'darcy-loss':['reynolds-pipe'], 'minor-loss':['bernoulli'], 'pitot-speed':['bernoulli'],
+  'hydrostatic-force':['hydrostatic-pressure'], 'buoyancy-force':['hydrostatic-pressure'], 'thermal-stress':['extension'],
 }
-export const concepts = studyContent.concepts.filter(item => item.id in prerequisites)
+export const concepts = studyContent.concepts.filter(item => Object.hasOwn(prerequisites,item.id))
+export function lessonGroup(id: string) {
+  const unit = units.find(item => item.id === concepts.find(concept => concept.id === id)?.unit)
+  return unit?.subject !== 'thermal' ? 'structure' : unit.chapter === '유체역학' ? 'fluids' : 'thermo'
+}
+export const lessonGroups = { structure:'재료역학', thermo:'열역학', fluids:'유체역학' }
+const expansionPrompts: Prompt[] = expansion.flatMap(item => item.questions.slice(1).map((question,index) => {
+  const answer = question.choices[question.correct]
+  const [value,...unit] = answer.split(' ')
+  return {
+    id:question.id,concept:item.concept.id,skill:index ? 'application' : 'calculation',
+    text:question.prompt+' 정답 단위: '+unit.join(' ')+' (수치만 입력)',
+    answer:value,numeric:true,guided:index===0,explanation:question.steps,hint:item.formula.symbols,
+  }
+}))
+
 export const formulaFor = (id: string) => studyContent.formulas.find(item => item.conceptIds.includes(id))!
 const choice = (id: string, concept: string, skill: Skill, text: string, options: [string,string][], explanation: string, hint: string): Prompt =>
   ({ id,concept,skill,text,choices:options,answer:options.find(([,error]) => !error)![0],explanation,hint })
@@ -50,9 +75,10 @@ const errorByChoice: Record<string,string[]> = {
   'axial-series-stiffness': ['', '일부 구간만 반영','평균 강성 사용','직렬·병렬 선택 오류'],
   'axial-series-stepped': ['첫 구간만 반영','둘째 구간만 반영','','구간 합산 오류'],
 }
+const numericIds = new Set(expansionPrompts.map(item => item.id))
 const original: Prompt[] = studyContent.questions.flatMap(item => {
   const concept = item.conceptIds[0]
-  if (!(concept in prerequisites)) return []
+  if (!Object.hasOwn(prerequisites,concept) || numericIds.has(item.id)) return []
   return [{
     id:item.id, concept, skill:item.type === 'concept' ? 'concept' : item.difficulty === '심화' ? 'application' : 'calculation',
     text:item.prompt, answer:item.choices[item.correct], explanation:[item.explanation,item.steps,item.conversion].join(' '),
@@ -61,12 +87,23 @@ const original: Prompt[] = studyContent.questions.flatMap(item => {
     hint:item.type === 'concept' ? '하중 상태와 식의 적용 조건을 비교해 보세요.' : '주어진 값과 요구하는 단위를 먼저 구분해 보세요.',
   }]
 })
+const additionalPrompts: Prompt[] = [
+  { ...choice('pv-read','isothermal-pressure','selection','등온 P–V 선도에서 곡선을 따라 오른쪽으로 이동할 때 압력은?',
+    [['증가한다','압력과 체적의 비례 관계 혼동'],['감소한다',''],['변하지 않는다','정압 과정과 혼동'],['그래프에서 알 수 없다','축 판독 오류']],
+    '가로축은 체적이고 세로축은 압력이다. 오른쪽으로 갈수록 곡선이 낮아진다.','두 지점의 세로 좌표를 비교하세요.'), graph:'pv' },
+  choice('fluid-unit-head','bernoulli','units','압력수두 p/(ρg)의 SI 단위는?',
+    [['Pa','압력과 압력수두 혼동'],['m',''],['m/s','유속과 수두 혼동'],['J/kg','질량당 에너지와 혼동']],
+    'Pa를 비중량 N/m³으로 나누면 길이 m입니다.','Pa는 N/m²입니다.'),
+  choice('thermal-unit-kpa','boundary-work','units','1 kPa·m³는 얼마인가?',
+    [['1 J','접두사 누락'],['1 kJ',''],['1 kW','일과 동력 혼동'],['1 MJ','접두사 변환 오류']],
+    '1 kPa=1000 N/m²이고 N·m=J이므로 1 kPa·m³=1000 J입니다.','압력을 N/m²로 풀어 보세요.'),
+]
 const recall: Prompt[] = concepts.map(item => {
   const formula = formulaFor(item.id)
   return { id:'recall-'+item.id,concept:item.id,skill:'recall',text:'등호 오른쪽을 입력하세요. 기호와 순서는 표준식과 비교합니다.',
     answer:formula.rhs,explanation:formula.condition,hint:formula.symbols }
 })
-export const prompts = [...variants,...original,...recall]
+export const prompts = [...variants,...additionalPrompts,...expansionPrompts,...original,...recall]
 export const skillLabels: Record<Skill,string> = {
   concept:'개념 이해',recall:'공식 인출',units:'단위·기호',selection:'공식 선택',calculation:'기본 계산',application:'응용 문제',
 }

@@ -1,14 +1,16 @@
 import { z } from 'zod'
 import { sources, subjects, topics } from './topics'
 import axial from './units/axial.json'
+import { expansion, expansionSources, illustrations, seedReferences } from './units/heat-fluids'
 
 const axialSource = {
   id: 'openstax-up1-12-3', title: 'OpenStax University Physics Vol. 1 §12.3 · Stress, Strain, and Elastic Modulus',
   url: 'https://github.com/openstax/osbooks-university-physics-bundle/blob/2300d5b8ca2571dacc6ec25ebef56ba8d49000a2/modules/m58342/index.cnxml#L194-L211',
 }
 const verifiedAxial = new Set(['normal-stress','extension'])
-const seedStatus = (id: string) => verifiedAxial.has(id) ? 'verified' : 'review'
-const seedSource = (topic: { id: string; source: string }) => verifiedAxial.has(topic.id) ? axialSource.id : topic.source
+const practiceFoundations = new Set(['clearance','gear','shaft-power','ballscrew','density','modulus','elongation','cut-speed','rolling'])
+const seedStatus = (id: string) => verifiedAxial.has(id) || id in seedReferences || practiceFoundations.has(id) ? 'verified' : 'review'
+const seedSource = (topic: { id: string; source: string }) => verifiedAxial.has(topic.id) ? axialSource.id : seedReferences[topic.id] ?? topic.source
 
 const id = z.string().min(1)
 const strings = z.array(id)
@@ -84,8 +86,10 @@ const questions = topics.flatMap((topic, index) => {
   ]
 })
 export const content = schema.parse({
-  subjects, sources: [...sources,axialSource], diagrams,
-  concepts: [...concepts,...axial.concepts], formulas: [...formulas,...axial.formulas], questions: [...questions,...axial.questions],
+  subjects, sources: [...sources,axialSource,...expansionSources], diagrams: [...diagrams,...illustrations],
+  concepts: [...concepts,...axial.concepts,...expansion.map(item => item.concept)],
+  formulas: [...formulas,...axial.formulas,...expansion.map(item => item.formula)],
+  questions: [...questions,...axial.questions,...expansion.flatMap(item => item.questions)],
 })
 // Keep the full catalog for record lookups and coverage. Learning routes use this view.
 function verified<T extends { status: string }>(items: T[]) {

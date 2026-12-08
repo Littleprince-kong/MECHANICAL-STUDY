@@ -1,3 +1,4 @@
+import { PhysicsModel } from "./components/physics-model"
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useStudyPwa } from './pwa'
@@ -189,6 +190,7 @@ function ConceptPage({ id, progress, save }: { id: string; progress: Progress; s
       <details className="study-details"><summary>실무 사례와 주의사항</summary><p>{selected.application}</p><p>{selected.caution}</p><p>{selected.confusion}</p></details>
       <Source id={selected.source} />
     </Card>
+    <PhysicsModel id={id} />
     <Card><h2>관련 공식 및 연습문제</h2>{selected.formulaIds.filter(getFormula).map(key => {
       const formula = getFormula(key)!
       return <div key={key}><MathBlock value={formula.latex} /><p>{formula.symbols}</p><Item page="formula" id={key} title={formula.title} /></div>
