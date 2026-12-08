@@ -3,10 +3,10 @@ import { buildSession, retryCandidate, sessionPrompt, variedOrder, type Category
 import { StudyDiagram } from '../components/study-diagram'
 import { FormulaInput, FormulaPreview } from '../components/formula-entry'
 import { compareExpression, formulaBlank } from '../math/expression'
-import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { Button } from '../components/button'
 import { studyContent } from '../content'
-import { db, skills, type add, type Progress } from '../store'
+import { db, registerUpdateCheckpoint, skills, trackStudyWrite, type add, type Progress } from '../store'
 import { concepts, formulaFor, lessonGroup, lessonGroups, prompts, skillLabels } from './bank'
 import { checkAnswer, dueCount, exerciseLevel, mastery, planLesson, rules, stateKey, type Learning, type Plan } from './engine'
 
@@ -110,9 +110,9 @@ function LessonRun({ requested, learning, progress, save, stored }:LessonProps &
   const graph = studyContent.diagrams.find(item => item.id === current?.graph)
   const diagram = studyContent.diagrams.find(item => item.id === concept.diagram)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (finished) {
-      void db.drafts.delete(checkpointKey).catch(()=>undefined)
+      void trackStudyWrite(db.drafts.delete(checkpointKey)).catch(()=>undefined)
       try { localStorage.removeItem(checkpointKey) } catch { /* optional pointer */ }
       return
     }
@@ -122,8 +122,13 @@ function LessonRun({ requested, learning, progress, save, stored }:LessonProps &
       session,index,input,hinted,feedback,scores:[],levels,results,requestedCount:plan.requestedCount,
       categories:plan.items.map(item=>item.category),retired,previewed,formulaShown,
     }
-    void db.drafts.put({key:checkpointKey,value:draft}).catch(()=>setError(true))
+    const write=()=>trackStudyWrite(db.drafts.put({key:checkpointKey,value:draft}))
+    void write().catch(()=>setError(true))
     try { localStorage.setItem(checkpointKey,JSON.stringify({requested})) } catch { /* optional pointer */ }
+    return registerUpdateCheckpoint(async()=>{
+      if(locked.current)throw Error('submission in progress')
+      await write()
+    })
   },[requested,plan,session,index,input,hinted,feedback,results,finished,retired,previewed,more,formulaShown])
 
   async function record(task: () => Promise<void>) {

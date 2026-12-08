@@ -1,3 +1,4 @@
+import { buildVersion } from './build-version.ts'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
@@ -7,7 +8,7 @@ export default defineConfig({
     { name: 'math', test: /node_modules[\\/]katex/ },
   ] } } } },
   plugins: [
-    react(),
+    react(), buildVersion(),
     VitePWA({
       registerType: 'prompt',
       injectRegister: false,
@@ -20,7 +21,7 @@ export default defineConfig({
           { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
         ],
       },
-      workbox: { clientsClaim: true, globPatterns: ['**/*.{html,js,css,woff2,png,webmanifest}'] },
+      workbox: { clientsClaim: true, cleanupOutdatedCaches: true, navigateFallbackDenylist: [/^\/version\.json$/], globPatterns: ['**/*.{html,js,css,woff2,png,webmanifest}'] },
     }),
   ],
 })

@@ -5,7 +5,7 @@ import { compareExpression } from './math/expression'
 import { PhysicsModel } from "./components/physics-model"
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useStudyPwa } from './pwa'
+import { runningRelease, useStudyPwa } from './pwa'
 import {
   ArrowLeft, ArrowRight, BookOpen, Bookmark, CalendarDays, ChartNoAxesColumn, Check, ChevronRight,
   ClipboardList, Clock3, Cog, Flame, House, PanelRight, RotateCcw, Search, Settings,
@@ -13,7 +13,7 @@ import {
 } from 'lucide-react'
 import { Button } from './components/button'
 import { content as catalog, studyContent as content, difficultyLabel, examRules, units, type Formula, type Question } from './content'
-import { add, backup, dayOffset, localDay, project, receive, studyRecords, guest, legacyScopes, recoverScope, type Progress } from './store'
+import { add, backup, dayOffset, localDay, project, receive, studyRecords, prepareStudyUpdate, guest, legacyScopes, recoverScope, type Progress } from './store'
 import { dueCount, learningState, planLesson, type Learning } from './learning/engine'
 import { ChooseLesson, LearningSummary, Lesson, resumeLessonHref } from './learning/ui'
 
@@ -326,8 +326,8 @@ function scoreExam(questions: Question[], choices: Record<string,number>) {
   return { scores, average, failed, passed: average >= examRules.passAverage && failed.length === 0 }
 }
 
-function ProblemRun({ questions, exam, progress, save, leave, visit }: {
-  questions: Question[]; exam: boolean; progress: Progress; save: Save; leave: () => void; visit: (id: string) => void
+function ProblemRun({ questions, exam, progress, save, leave, visit, onActive }: {
+  questions: Question[]; exam: boolean; progress: Progress; save: Save; leave: () => void; visit: (id: string) => void; onActive:(active:boolean)=>void
 }) {
   const [shuffleKey] = useState(()=>crypto.randomUUID())
   const [index,setIndex] = useState(0)
@@ -335,6 +335,7 @@ function ProblemRun({ questions, exam, progress, save, leave, visit }: {
   const [submitted,setSubmitted] = useState(new Set<string>())
   const [marked,setMarked] = useState(new Set<string>())
   const [ended,setEnded] = useState(false)
+  useEffect(()=>{onActive(!ended);return ()=>onActive(false)},[ended,onActive])
   const [memo,setMemo] = useState('')
   const [deadline] = useState(() => Date.now() + Math.ceil(questions.length * examRules.minutesPerSubject / examRules.itemsPerSubject) * 60000)
   const [now,setNow] = useState(Date.now)
@@ -461,7 +462,7 @@ const modes = [
   ['subject','과목별'],['unit','단원별'],['random','랜덤'],['wrong','오답'],
   ['favorite','즐겨찾기'],['calculation','계산'],['concept','개념'],['exam','모의고사'],
 ] as const
-function Problems({ id, progress, learning, save, visit }: { id: string; progress: Progress; learning:Learning; save: Save; visit: (id: string) => void }) {
+function Problems({ id, progress, learning, save, visit, onActive }: { id: string; progress: Progress; learning:Learning; save: Save; visit: (id: string) => void; onActive:(active:boolean)=>void }) {
   const [mode,setMode] = useState('random')
   const activeUnits = units.filter(unit => content.questions.some(item => item.unit === unit.id))
   const activeSubjects = content.subjects.filter(subject => activeUnits.some(unit => unit.subject === subject.id))
@@ -490,7 +491,7 @@ function Problems({ id, progress, learning, save, visit }: { id: string; progres
   if (direct || run) return <>
     {run && run.questions.length<run.limit && <p className="notice">이 조건에서 중복 제한을 충족한 {run.questions.length}/{run.limit}문항을 출제합니다.</p>}
     <ProblemRun key={direct?.id ?? 'session'} questions={direct ? [direct] : run!.questions}
-    exam={direct ? false : run!.exam} progress={progress} save={save} visit={visit}
+    exam={direct ? false : run!.exam} progress={progress} save={save} visit={visit} onActive={onActive}
     leave={() => { setRun(undefined); go('problem') }} /></>
   return <>
     <Heading title="문제풀이" text="과목이나 유형을 선택해 4지선다 문제를 푸세요." />
@@ -623,7 +624,8 @@ function SearchPage() {
   </>
 }
 
-function SettingsPage({ progress, save }: { progress: Progress; save: Save }) {
+const releaseDate=(date:string|number)=>new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',dateStyle:'medium',timeStyle:'short'}).format(new Date(date))
+function SettingsPage({ progress, save, pwa }: { progress: Progress; save: Save; pwa:ReturnType<typeof useStudyPwa> }) {
   const scopes = useLiveQuery(legacyScopes) ?? []
   const [message,setMessage] = useState('')
   const notify = async (action: () => Promise<void>, success: string) => {
@@ -653,6 +655,24 @@ function SettingsPage({ progress, save }: { progress: Progress; save: Save }) {
           required name={key} type="number" defaultValue={progress.settings[key]} /></label>)}</div>
       <Button type="submit">설정 저장</Button>
     </form></Card>
+    <Card><h2>앱 버전과 업데이트</h2>
+      <dl>
+        <dt>접속 주소</dt><dd>{location.origin}</dd>
+        <dt>실행 모드</dt><dd>{matchMedia('(display-mode: standalone)').matches ||
+          (navigator as Navigator & {standalone?:boolean}).standalone ? '홈 화면 앱' : '브라우저'}</dd>
+        <dt>현재 실행 버전</dt><dd data-testid="running-release">{runningRelease.commit.slice(0,12)}</dd>
+        <dt>최신 배포 버전</dt><dd data-testid="latest-release">{pwa.latest?.commit.slice(0,12)??'확인 전'}</dd>
+        <dt>빌드 시간 (한국시간)</dt><dd>{releaseDate(runningRelease.builtAt)}</dd>
+        <dt>학습 콘텐츠 버전</dt><dd>{runningRelease.contentVersion}</dd>
+        <dt>마지막 업데이트 확인 (한국시간)</dt><dd>{pwa.lastChecked?releaseDate(pwa.lastChecked):'확인 전'}</dd>
+      </dl>
+      {pwa.checkError&&<p role="status">최신 버전을 확인하거나 내려받지 못했습니다. 현재 버전을 계속 사용할 수 있습니다.</p>}
+      {pwa.latest&&pwa.latest.id!==runningRelease.id&&!pwa.ready&&!pwa.checkError&&
+        <p role="status">새 버전 리소스를 준비하는 중입니다.</p>}
+      <Button disabled={pwa.checking||pwa.applying} variant="outline" onClick={pwa.checkForUpdate}>
+        {pwa.checking?'확인 중…':'업데이트 확인'}
+      </Button>
+    </Card>
     <Card><h2>앱 설치와 오프라인 학습</h2><p>iPhone Safari에서 공유 메뉴를 열고 홈 화면에 추가를 선택하세요.</p>
       <p>처음 온라인에서 앱을 열고 오프라인 준비 안내가 표시되면 연결 없이 학습할 수 있습니다.</p></Card>
     <Card><h2>학습 기록 백업</h2><div className="actions">
@@ -693,7 +713,9 @@ export function App() {
   const events = useLiveQuery(() => studyRecords(guest),[])
   const learning = useMemo(() => learningState(events ?? []),[events])
   const progress = useMemo(() => project(events ?? []),[events])
-  const { needsRefresh, offlineReady, setOfflineReady, applyUpdate, applying, updateError } = useStudyPwa()
+  const pwa=useStudyPwa()
+  const {needsRefresh,offlineReady,setOfflineReady,applyUpdate,applying,updateError}=pwa
+  const [problemActive,setProblemActive]=useState(false)
   const save: Save = async (...items) => {
     try {
       await add(guest,...items)
@@ -778,17 +800,24 @@ export function App() {
       <div className="layout">
         <main id="main">
           {error && <p role="alert" className="notice">{error}</p>}
-          {needsRefresh && ['home','settings'].includes(page) && <div className="notice" role="status"><span>{updateError ? '업데이트를 완료하지 못했습니다. 다시 시도해 주세요.' : '새 버전을 사용할 수 있습니다.'}</span>
-            <Button disabled={applying} onClick={applyUpdate}>{applying ? '업데이트 중…' : '업데이트'}</Button></div>}
+          {needsRefresh && <div className="notice"><span role="status">
+            {updateError?'업데이트를 적용하지 못했습니다. 학습 기록 저장 또는 연결 상태를 확인한 후 다시 시도하세요.':'새로운 학습 콘텐츠 및 앱 업데이트가 준비되었습니다.'}
+            {problemActive&&page==='problem'&&' 문제풀이를 마치거나 나간 뒤 적용할 수 있습니다.'}
+          </span><div className="actions">
+            <Button disabled={applying||(problemActive&&page==='problem')} onClick={()=>void applyUpdate(prepareStudyUpdate)}>
+              {applying?'업데이트 중…':'업데이트하기'}
+            </Button>
+            <Button variant="outline" disabled={applying} onClick={pwa.defer}>나중에</Button>
+          </div></div>}
           {offlineReady && !needsRefresh && page === 'home' && <div className="notice" role="status"><span>오프라인 학습 준비가 완료되었습니다.</span>
             <Button variant="ghost" aria-label="안내 닫기" onClick={() => setOfflineReady(false)}><X size={16} /></Button></div>}
           {!events ? <p role="status">학습 기록을 불러오는 중…</p> : <>
             {page === 'home' && <Home progress={progress} learning={learning} />}
             {page === 'concept' && <ConceptPage id={route.id} progress={progress} save={save} />}
             {page === 'formula' && <FormulaPage id={route.id} progress={progress} save={save} />}
-            {page === 'problem' && <Problems key={route.id} id={route.id} progress={progress} learning={learning} save={save} visit={id => visit('problem',id)} />}
+            {page === 'problem' && <Problems key={route.id} id={route.id} progress={progress} learning={learning} save={save} visit={id => visit('problem',id)} onActive={setProblemActive} />}
             {page === 'review' && <><Button asChild variant="outline"><a href={href('lesson','review')}>추천 레슨 복습 · {dueCount(learning)}개 예정</a></Button><Review id={route.id} progress={progress} /></>}
-            {page === 'settings' && <SettingsPage progress={progress} save={save} />}
+            {page === 'settings' && <SettingsPage progress={progress} save={save} pwa={pwa} />}
             {page === 'stats' && <><LearningSummary learning={learning} /><Stats progress={progress} /></>}
             {page === 'lesson' && <Lesson key={route.id} requested={route.id} learning={learning} progress={progress} save={save} />}
             {page === 'lesson-picker' && <ChooseLesson />}

@@ -41,10 +41,26 @@ const uid = (scope: string, id: string) => scope + ':' + id
 const row = (scope: string, event: StudyEvent, pending: 0 | 1): RecordRow =>
   ({ uid: uid(scope, event.id), scope, event, pending })
 
+const pendingWrites = new Set<Promise<unknown>>()
+export function trackStudyWrite<T>(write:Promise<T>) {
+  pendingWrites.add(write)
+  const clear=()=>{pendingWrites.delete(write)}
+  void write.then(clear,clear)
+  return write
+}
+let updateCheckpoint:(()=>Promise<void>)|undefined
+export function registerUpdateCheckpoint(checkpoint:()=>Promise<void>) {
+  updateCheckpoint=checkpoint
+  return ()=>{if(updateCheckpoint===checkpoint)updateCheckpoint=undefined}
+}
+export async function prepareStudyUpdate() {
+  if(updateCheckpoint)await updateCheckpoint()
+  while(pendingWrites.size)await Promise.all([...pendingWrites])
+}
 export async function add(scope: string, ...items: NewEvent[]) {
   const at = Date.now()
   const events = items.map(item => eventSchema.parse({ ...item, id: crypto.randomUUID(), at }))
-  await db.records.bulkAdd(events.map(event => row(scope,event,1)))
+  await trackStudyWrite(db.records.bulkAdd(events.map(event => row(scope,event,1))))
 }
 
 export const studyRecords = async (scope: string) =>
@@ -64,7 +80,7 @@ export async function recoverScope(scope: string) {
 }
 
 export async function receive(scope: string, events: StudyEvent[], pending: 0 | 1 = 0) {
-  await db.transaction('rw', db.records, async () => {
+  await trackStudyWrite(db.transaction('rw', db.records, async () => {
     const rows = events.map(event => row(scope,event,pending))
     const existing = await db.records.bulkGet(rows.map(item => item.uid))
     const seen = new Set(existing.flatMap(item => item ? [item.uid] : []))
@@ -74,7 +90,7 @@ export async function receive(scope: string, events: StudyEvent[], pending: 0 | 
       return true
     })
     if (unique.length) await db.records.bulkAdd(unique)
-  })
+  }))
 }
 
 export const backup = z.object({ version: z.literal(1), events: z.array(eventSchema) })
