@@ -274,3 +274,6 @@ main .item > :first-child { min-width: 0; }
   .formula-entry .native-keyboard { display: inline-flex; }
 }
 .math-dialog .math { font-size: 1.35em; }
+
+.recap-formula { border-top: 1px solid var(--edge); margin-top: 16px; padding-top: 12px; }
+.recap-formula h3 { margin: 0; }

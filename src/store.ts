@@ -12,9 +12,11 @@ export const skills = ['concept','recall','units','selection','calculation','app
 export type Skill = typeof skills[number]
 export const eventSchema = z.discriminatedUnion('kind', [
   base.extend({ kind: z.literal('lesson-answer'), key, concept: key, skill: z.enum(skills),
-    session: z.uuid(), correct: z.boolean(), hinted: z.boolean(), diagnosis: z.boolean(), format:z.enum(['selection','slots','expression']).optional(), errorType: key.optional() }),
+    session: z.uuid(), correct: z.boolean(), hinted: z.boolean(), diagnosis: z.boolean(), response:z.string().max(512).optional(), format:z.enum(['selection','slots','expression']).optional(), errorType: key.optional() }),
   base.extend({ kind: z.literal('lesson-complete'), key, session: z.uuid(),
-    mode: z.enum(['new','review','practice','diagnosis']) }),
+    mode: z.enum(['new','review','practice','diagnosis']), questionIds:z.array(key).optional() }),
+  base.extend({ kind:z.literal('session-size'),key,count:z.number().int().min(5).max(50),preset:z.enum(['5','15','30','custom']).optional() }),
+  base.extend({ kind:z.literal('practice-set'),key,questionIds:z.array(key) }),
   base.extend({ kind: z.literal('concept'), key, done: z.boolean() }),
   base.extend({ kind: z.literal('favorite'), key, value: z.boolean() }),
   base.extend({ kind: z.literal('again'), key, value: z.boolean() }),
@@ -28,10 +30,11 @@ export const eventSchema = z.discriminatedUnion('kind', [
 export type StudyEvent = z.infer<typeof eventSchema>
 type NewEvent<T = StudyEvent> = T extends StudyEvent ? Omit<T, 'id' | 'at'> : never
 interface RecordRow { uid: string; scope: string; event: StudyEvent; pending: 0 | 1 }
-const db = new Dexie('mechanical-study') as Dexie & { records: EntityTable<RecordRow, 'uid'> }
+const db = new Dexie('mechanical-study') as Dexie & { records: EntityTable<RecordRow, 'uid'>; drafts:EntityTable<{key:string;value:unknown},'key'> }
 db.version(1).stores({ records: '&uid, scope' })
 db.version(2).stores({ records: '&uid, scope, [scope+pending]' }).upgrade(tx =>
   tx.table('records').toCollection().modify({ pending: 1 }))
+db.version(3).stores({ drafts:'&key' })
 export { db }
 export const guest = 'guest'
 const uid = (scope: string, id: string) => scope + ':' + id

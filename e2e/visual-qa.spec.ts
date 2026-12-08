@@ -1,3 +1,4 @@
+import { finishSession, openSession } from './session-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -76,18 +77,10 @@ test('visual QA matrix checks narrow and wide layouts in both orientations and t
   await expect(page.getByRole('heading',{name:'연습 모의고사',exact:true})).toBeVisible()
   await screenshot(page,'light-cbt')
   await page.goto('/#lesson/normal-stress')
-  await page.getByRole('button',{name:'인출 시작'}).click()
-  await page.getByRole('button',{name:'절반',exact:true}).click()
-  await page.getByRole('button',{name:'제출',exact:true}).click()
-  await page.getByRole('button',{name:'다음 문항'}).click()
-  await page.getByRole('radio',{name:'F/A',exact:true}).check()
-  await screenshot(page,'light-recall-selection')
-  await page.getByRole('button',{name:'제출',exact:true}).click()
-  await page.getByRole('button',{name:'다음 문항'}).click()
-  await page.getByLabel('답 입력').fill('60')
-  await page.getByRole('button',{name:'제출',exact:true}).click()
-  await page.getByRole('button',{name:'레슨 완료'}).click()
-  await expect(page.getByRole('heading',{name:'레슨 완료'})).toBeVisible()
+  await expect(page.getByRole('heading',{name:'시작 전 공식 상기'})).toBeVisible()
+  await screenshot(page,'light-formula-recap')
+  await openSession(page)
+  await finishSession(page)
   await screenshot(page,'light-lesson-complete')
   expect(consoleErrors).toEqual([])
   expect(failures).toEqual([])

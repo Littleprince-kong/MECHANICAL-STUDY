@@ -1,3 +1,4 @@
+import { finishSession, getDraft, openSession, answerSession } from './session-helpers'
 import { expect, test } from '@playwright/test'
 
 test('assembles a fraction and subscript on touch, edits tokens and accepts an equivalent answer',async({browser})=>{
@@ -28,17 +29,13 @@ test('assembles a fraction and subscript on touch, edits tokens and accepts an e
 
 test('reloads an unfinished lesson at the same problem and keeps its prior answer',async({page})=>{
   await page.goto('/#lesson/normal-stress')
-  await page.getByRole('button',{name:'인출 시작'}).click()
-  await page.getByRole('button',{name:'절반',exact:true}).click()
-  await page.getByRole('button',{name:'제출',exact:true}).click()
+  await openSession(page)
+  await answerSession(page,0)
   await page.getByRole('button',{name:'다음 문항'}).click()
+  await expect.poll(async()=> (await getDraft(page))?.index).toBe(1)
+  const saved=await getDraft(page)
   await page.reload()
-  await expect(page.getByRole('heading',{name:'공식 인출',exact:true})).toBeVisible()
-  await page.getByRole('radio',{name:'F/A',exact:true}).check()
-  await page.getByRole('button',{name:'제출',exact:true}).click()
-  await page.getByRole('button',{name:'다음 문항'}).click()
-  await page.getByLabel('답 입력').fill('60')
-  await page.getByRole('button',{name:'제출',exact:true}).click()
-  await page.getByRole('button',{name:'레슨 완료'}).click()
-  await expect(page.getByText('첫 제출에서 3 / 3 정답')).toBeVisible()
+  await expect.poll(async()=> (await getDraft(page))?.items).toEqual(saved?.items)
+  await finishSession(page,1)
+  await expect(page.getByText('최초 시도 정답률 100% (5/5)')).toBeVisible()
 })

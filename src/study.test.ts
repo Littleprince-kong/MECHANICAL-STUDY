@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import katex from 'katex'
 import { content, difficultyLabel, studyContent, units } from './content'
+import { diversityPrompts } from './learning/diversity-bank'
 import { expansion } from './units/heat-fluids'
 import { topics } from './topics'
 import { add, backup, db, guest, legacyScopes, recoverScope, project, receive, studyRecords, type StudyEvent } from './store'
@@ -11,7 +12,7 @@ beforeEach(async () => db.records.clear())
 describe('curriculum', () => {
   it('meets seed counts with unique IDs, valid links and renderable formulas', () => {
     const tables = [content.subjects, units, content.concepts, content.formulas, content.questions, content.diagrams, content.sources]
-    expect([content.concepts.length,content.formulas.length,content.questions.length,content.diagrams.length]).toEqual([23+expansion.length,23+expansion.length,46+3*expansion.length,19])
+    expect([content.concepts.length,content.formulas.length,content.questions.length,content.diagrams.length]).toEqual([23+expansion.length,23+expansion.length,46+3*expansion.length+diversityPrompts.length,19])
     for (const table of tables) expect(new Set(table.map(item => item.id)).size).toBe(table.length)
     for (const concept of content.concepts) {
       expect(units.some(unit => unit.id === concept.unit)).toBe(true)
@@ -36,14 +37,14 @@ describe('curriculum', () => {
       expect(content.formulas.some(card => card.id === 'f-' + item.id)).toBe(true)
       expect(content.questions.filter(card => ['c-' + item.id,'n-' + item.id].includes(card.id))).toHaveLength(2)
     }
-    expect([studyContent.concepts.length,studyContent.formulas.length,studyContent.questions.length]).toEqual([19+expansion.length,19+expansion.length,38+3*expansion.length])
+    expect([studyContent.concepts.length,studyContent.formulas.length,studyContent.questions.length]).toEqual([19+expansion.length,19+expansion.length,38+3*expansion.length+diversityPrompts.length])
     for (const question of studyContent.questions) {
       expect(question.status).toBe('verified')
       for (const key of question.formulaIds) expect(studyContent.formulas.some(item => item.id === key)).toBe(true)
       for (const key of question.conceptIds)
         expect(studyContent.concepts.some(item => item.id === key && item.questionIds.includes(question.id))).toBe(true)
     }
-    expect(studyContent.questions.filter(item => item.unit === 'axial' && !item.conceptIds.includes('thermal-stress')).map(item => difficultyLabel(item.difficulty)).sort()).toEqual(
+    expect(studyContent.questions.filter(item => item.unit === 'axial' && !item.conceptIds.includes('thermal-stress') && !diversityPrompts.some(prompt=>prompt.id===item.id)).map(item => difficultyLabel(item.difficulty)).sort()).toEqual(
       ['기초','기초','기초','심화','심화','심화','일반','일반','일반','일반'])
   })
   it('matches calculated answers and units across the initial question bank', () => {

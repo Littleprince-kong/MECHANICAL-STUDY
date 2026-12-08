@@ -1,7 +1,7 @@
 import { compareExpression } from '../math/expression'
 import { localDay, dayOffset, skills, type Progress, type Skill, type StudyEvent } from '../store'
 import { concepts, formulaFor, lessonGroup, lessonGroups, prerequisites, prompts, type Prompt } from './bank'
-import rules from './rules.json'
+import rules from './rules.json' with { type:'json' }
 
 export { rules }
 const day = 86400000
@@ -18,15 +18,25 @@ export function learningState(events: StudyEvent[], now = Date.now()) {
   const dates = new Map<string,number>()
   const completed = new Map<string,Extract<StudyEvent,{kind:'lesson-complete'}>>()
   const charts = { first:[0,0], delayed:[0,0], recall:[0,0], transfer:[0,0], repeated:[0,0] }
+  const exposures:string[][]=[]
+  const attempted=new Map<string,Set<string>>()
+  let sessionSize=15
+  let sessionPreset:'5'|'15'|'30'|'custom'='15'
   const planned = { new:0, review:0, practice:0 }
   const diagnose = (metric: number[],correct: boolean) => { metric[1]++; metric[0] += Number(correct) }
   const ordered = [...events].sort((a,b) => a.at - b.at || a.id.localeCompare(b.id))
   for (const item of ordered) {
+    if(item.kind==='session-size'){sessionSize=item.count;sessionPreset=item.preset??'custom'}
+    if(item.kind==='practice-set') exposures.push(item.questionIds)
     if (item.kind === 'lesson-complete') {
+      exposures.push(item.questionIds??[...(attempted.get(item.session)??[])])
       completed.set(item.session,item)
       if (item.mode !== 'diagnosis' && item.at >= dayOffset(now,-7)) planned[item.mode]++
     }
     if (item.kind !== 'lesson-answer') continue
+    const attemptedIds=attempted.get(item.session)??new Set<string>()
+    attemptedIds.add(item.key)
+    attempted.set(item.session,attemptedIds)
     const previous = seen.get(item.key)
     const key = stateKey(item.concept,item.skill)
     const earlierArea = lastArea.get(key)
@@ -68,7 +78,7 @@ export function learningState(events: StudyEvent[], now = Date.now()) {
   const start = today ? 0 : 1
   while (activeDays.has(localDay(dayOffset(now,-streak-start)))) streak++
   const week = Array.from({length:7},(_,i) => localDay(dayOffset(now,-i))).filter(date => activeDays.has(date)).length
-  return { states,seen,lastArea,errors,firstByConcept,dates,lessons,today,streak,week,charts,planned }
+  return { sessionSize,sessionPreset,recent:exposures.slice(-3),states,seen,lastArea,errors,firstByConcept,dates,lessons,today,streak,week,charts,planned }
 }
 export type Learning = ReturnType<typeof learningState>
 export function mastery(state: Learning,concept: string,skill: Skill) {

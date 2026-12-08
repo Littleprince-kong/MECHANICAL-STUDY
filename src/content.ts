@@ -1,6 +1,7 @@
+import { diversityPrompts } from './learning/diversity-bank'
 import { z } from 'zod'
 import { sources, subjects, topics } from './topics'
-import axial from './units/axial.json'
+import axial from './units/axial.json' with { type:'json' }
 import { expansion, expansionSources, illustrations, seedReferences } from './units/heat-fluids'
 
 const axialSource = {
@@ -89,15 +90,29 @@ const questions = topics.flatMap((topic, index) => {
       explanation: topic.condition },
   ]
 })
+const publishedConcepts = [...concepts,...axial.concepts,...expansion.map(item=>item.concept)]
+const variedQuestions = diversityPrompts.map(item=>{
+  const owner=publishedConcepts.find(concept=>concept.id===item.concept)!
+  const choices=item.choices!.map(([answer])=>answer)
+  return {
+    id:item.id,title:owner.title,unit:owner.unit,source:owner.source,status:'verified',
+    prompt:item.text,choices,correct:choices.indexOf(item.answer),
+    explanation:item.explanation,steps:item.explanation,conversion:'지문에 제시된 단위와 기준을 맞춘다.',
+    trap:item.hint,type:item.skill==='application'?'calculation':'concept',
+    mental:item.skill!=='application',difficulty:item.skill==='application'?'심화':item.skill==='selection'?'일반':'기초',
+    conceptIds:[owner.id],formulaIds:owner.formulaIds,
+  }
+})
 export const content = schema.parse({
   subjects, sources: [...sources,axialSource,...expansionSources], diagrams: [...diagrams,...illustrations],
-  concepts: [...concepts,...axial.concepts,...expansion.map(item => item.concept)],
+  concepts: publishedConcepts.map(item=>({...item,questionIds:[...item.questionIds,
+    ...variedQuestions.filter(question=>question.conceptIds.includes(item.id)).map(question=>question.id)]})),
   formulas: [...formulas,...axial.formulas,...expansion.map(item => item.formula)].map(item => item.id === 'f-axial-strain' ? {
     ...item, canonicalExpression:'ΔL/L_0', symbolAliases:{deltaL:'ΔL',L0:'L_0'},
     requiredTokens:['ΔL','L_0','/'], distractorTokens:['L','A','+','ε'],
     formulaSlots:{numerator:'ΔL',denominator:'L_0'}, inputType:'slots', difficulty:2,
   } : item),
-  questions: [...questions,...axial.questions,...expansion.flatMap(item => item.questions)],
+  questions: [...questions,...axial.questions,...expansion.flatMap(item => item.questions),...variedQuestions],
 })
 // Keep the full catalog for record lookups and coverage. Learning routes use this view.
 function verified<T extends { status: string }>(items: T[]) {
@@ -122,4 +137,4 @@ export const studyContent = {
 }
 export const units = content.subjects.flatMap(subject => subject.chapters.flatMap(chapter =>
   chapter.units.map(unit => ({ ...unit, subject: subject.id, chapter: chapter.title }))))
-export { default as examRules } from './exam-rules.json'
+export { default as examRules } from './exam-rules.json' with { type:'json' }

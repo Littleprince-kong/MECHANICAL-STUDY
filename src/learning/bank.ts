@@ -1,3 +1,4 @@
+import { diversityPrompts } from './diversity-bank'
 import { expansion } from '../units/heat-fluids'
 import { studyContent, units } from '../content'
 import type { Skill } from '../store'
@@ -5,6 +6,7 @@ import type { Skill } from '../store'
 export type Prompt = {
   id: string; concept: string; skill: Skill; text: string; answer: string
   choices?: [string, string][]; explanation: string; hint: string
+  problemFamilyId?:string; reasoningType?:string;
   numeric?: boolean; guided?: boolean; graph?: string
 }
 export const prerequisites: Record<string,string[]> = {
@@ -75,10 +77,10 @@ const errorByChoice: Record<string,string[]> = {
   'axial-series-stiffness': ['', '일부 구간만 반영','평균 강성 사용','직렬·병렬 선택 오류'],
   'axial-series-stepped': ['첫 구간만 반영','둘째 구간만 반영','','구간 합산 오류'],
 }
-const numericIds = new Set(expansionPrompts.map(item => item.id))
-const original: Prompt[] = studyContent.questions.flatMap(item => {
+const authoredIds = new Set([...expansionPrompts,...diversityPrompts].map(item => item.id))
+export const original: Prompt[] = studyContent.questions.flatMap(item => {
   const concept = item.conceptIds[0]
-  if (!Object.hasOwn(prerequisites,concept) || numericIds.has(item.id)) return []
+  if (authoredIds.has(item.id)) return []
   return [{
     id:item.id, concept, skill:item.type === 'concept' ? 'concept' : item.difficulty === '심화' ? 'application' : 'calculation',
     text:item.prompt, answer:item.choices[item.correct], explanation:[item.explanation,item.steps,item.conversion].join(' '),
@@ -103,7 +105,8 @@ const recall: Prompt[] = concepts.map(item => {
   return { id:'recall-'+item.id,concept:item.id,skill:'recall',text:'등호 오른쪽을 입력하세요. 기호와 순서는 표준식과 비교합니다.',
     answer:formula.rhs,explanation:formula.condition,hint:formula.symbols }
 })
-export const prompts = [...variants,...additionalPrompts,...expansionPrompts,...original,...recall]
+export const baselinePrompts = [...variants,...additionalPrompts,...expansionPrompts,...original,...recall]
+export const prompts = [...baselinePrompts,...diversityPrompts]
 export const skillLabels: Record<Skill,string> = {
   concept:'개념 이해',recall:'공식 인출',units:'단위·기호',selection:'공식 선택',calculation:'기본 계산',application:'응용 문제',
 }

@@ -1,3 +1,4 @@
+import { diversePractice, sessionPrompt, variedOrder } from './learning/session'
 import { StudyDiagram } from './components/study-diagram'
 import { FormulaInput } from './components/formula-entry'
 import { compareExpression } from './math/expression'
@@ -328,6 +329,7 @@ function scoreExam(questions: Question[], choices: Record<string,number>) {
 function ProblemRun({ questions, exam, progress, save, leave, visit }: {
   questions: Question[]; exam: boolean; progress: Progress; save: Save; leave: () => void; visit: (id: string) => void
 }) {
+  const [shuffleKey] = useState(()=>crypto.randomUUID())
   const [index,setIndex] = useState(0)
   const [choices,setChoices] = useState<Record<string,number>>({})
   const [submitted,setSubmitted] = useState(new Set<string>())
@@ -344,7 +346,9 @@ function ProblemRun({ questions, exam, progress, save, leave, visit }: {
   const focusAfterChange = useRef<'question' | 'feedback'>(undefined)
   const question = questions[index]
   const chosen = choices[question.id]
+  const questionDiagram=content.diagrams.find(item=>item.id===sessionPrompt(question.id)?.graph)
   const answered = submitted.has(question.id) || ended
+  const display = exam || questions.length>1 ? variedOrder([0,1,2,3],shuffleKey+question.id) : [0,1,2,3]
   useLayoutEffect(() => {
     if (focusAfterChange.current === 'question') questionStart.current?.focus()
     if (focusAfterChange.current === 'feedback') feedback.current?.focus()
@@ -395,7 +399,7 @@ function ProblemRun({ questions, exam, progress, save, leave, visit }: {
   useEffect(() => { if (!exam) visit(question.id) },[question.id,exam])
   useHotkeys(event => {
     if (event.ctrlKey || event.altKey || event.metaKey) return
-    if (/^[1-4]$/.test(event.key)) { event.preventDefault(); pick(Number(event.key) - 1) }
+    if (/^[1-4]$/.test(event.key)) { event.preventDefault(); pick(display[Number(event.key) - 1]) }
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       event.preventDefault()
       jump(index + (event.key === 'ArrowLeft' ? -1 : 1))
@@ -419,10 +423,11 @@ function ProblemRun({ questions, exam, progress, save, leave, visit }: {
       <BookmarkButton active={progress.favorites.has(question.id)}
         click={() => void save({ kind:'favorite',key:question.id,value:!progress.favorites.has(question.id) }).catch(() => undefined)} /></div>
       <h2 className="question-prompt" ref={questionStart} tabIndex={-1}>{question.prompt}</h2>
+      {questionDiagram&&<StudyDiagram diagram={questionDiagram} question />}
       <div className="choices" role="group" aria-label="답안 선택">
-        {question.choices.map((choice,i) => <Button key={choice} variant="outline" aria-pressed={chosen === i}
+        {display.map((i,position) => <Button key={i} variant="outline" aria-pressed={chosen === i}
           className={answered ? i === question.correct ? 'correct-choice' : chosen === i ? 'chosen-wrong' : 'answered-choice' : ''}
-          disabled={answered || saving} onClick={() => pick(i)}><span>{i+1}</span>{choice}{answered && i === question.correct && <span className="answer-mark">정답</span>}{answered && i === chosen && i !== question.correct && <span className="answer-mark">내 답</span>}</Button>)}
+          disabled={answered || saving} onClick={() => pick(i)}><span>{position+1}</span>{question.choices[i]}{answered && i === question.correct && <span className="answer-mark">정답</span>}{answered && i === chosen && i !== question.correct && <span className="answer-mark">내 답</span>}</Button>)}
       </div>
       <div className="actions problem-actions"><Button variant="outline" disabled={index === 0} onClick={() => jump(index - 1)}>이전</Button>
         <Button variant="outline" disabled={index === questions.length - 1} onClick={() => jump(index + 1)}>다음</Button>
@@ -456,7 +461,7 @@ const modes = [
   ['subject','과목별'],['unit','단원별'],['random','랜덤'],['wrong','오답'],
   ['favorite','즐겨찾기'],['calculation','계산'],['concept','개념'],['exam','모의고사'],
 ] as const
-function Problems({ id, progress, save, visit }: { id: string; progress: Progress; save: Save; visit: (id: string) => void }) {
+function Problems({ id, progress, learning, save, visit }: { id: string; progress: Progress; learning:Learning; save: Save; visit: (id: string) => void }) {
   const [mode,setMode] = useState('random')
   const activeUnits = units.filter(unit => content.questions.some(item => item.unit === unit.id))
   const activeSubjects = content.subjects.filter(subject => activeUnits.some(unit => unit.subject === subject.id))
@@ -465,7 +470,7 @@ function Problems({ id, progress, save, visit }: { id: string; progress: Progres
   const [difficulty,setDifficulty] = useState('all')
   const [mental,setMental] = useState('all')
   const [count,setCount] = useState('5')
-  const [run,setRun] = useState<{ questions: Question[]; exam: boolean }>()
+  const [run,setRun] = useState<{ questions: Question[]; exam: boolean; limit:number }>()
   const direct = getQuestion(id)
   const bank = content.questions.filter(item => {
     if (mode === 'exam') return true
@@ -482,9 +487,11 @@ function Problems({ id, progress, save, visit }: { id: string; progress: Progres
   })
   const resourceCount = Math.min(...content.subjects.map(item => bank.filter(question => getSubject(question.unit)?.id === item.id).length))
   const examCount = Math.min(examRules.practiceItemsPerSubject,resourceCount)
-  if (direct || run) return <ProblemRun key={direct?.id ?? 'session'} questions={direct ? [direct] : run!.questions}
+  if (direct || run) return <>
+    {run && run.questions.length<run.limit && <p className="notice">이 조건에서 중복 제한을 충족한 {run.questions.length}/{run.limit}문항을 출제합니다.</p>}
+    <ProblemRun key={direct?.id ?? 'session'} questions={direct ? [direct] : run!.questions}
     exam={direct ? false : run!.exam} progress={progress} save={save} visit={visit}
-    leave={() => { setRun(undefined); go('problem') }} />
+    leave={() => { setRun(undefined); go('problem') }} /></>
   return <>
     <Heading title="문제풀이" text="과목이나 유형을 선택해 4지선다 문제를 푸세요." />
     <Card><h2>학습 모드</h2><div className="actions">{modes.map(([key,title]) => <Button key={key}
@@ -508,8 +515,10 @@ function Problems({ id, progress, save, visit }: { id: string; progress: Progres
         const limit = count === '전체' ? bank.length : Number(count)
         const questions = mode === 'exam' ? content.subjects.flatMap(item =>
           shuffle(bank.filter(question => getSubject(question.unit)?.id === item.id)).slice(0,examCount))
-          : (mode === 'random' ? shuffle(bank) : bank).slice(0,limit)
-        setRun({ questions, exam: mode === 'exam' })
+          : diversePractice(bank,limit,learning,progress,mode==='wrong')
+        if(!questions.length)return
+        setRun({ questions, exam: mode === 'exam', limit:mode==='exam'?questions.length:limit })
+        void save({kind:'practice-set',key:crypto.randomUUID(),questionIds:questions.map(item=>item.id)}).catch(()=>undefined)
       }}>문제 시작 <ArrowRight size={17} /></Button>
     </Card>
   </>
@@ -777,7 +786,7 @@ export function App() {
             {page === 'home' && <Home progress={progress} learning={learning} />}
             {page === 'concept' && <ConceptPage id={route.id} progress={progress} save={save} />}
             {page === 'formula' && <FormulaPage id={route.id} progress={progress} save={save} />}
-            {page === 'problem' && <Problems key={route.id} id={route.id} progress={progress} save={save} visit={id => visit('problem',id)} />}
+            {page === 'problem' && <Problems key={route.id} id={route.id} progress={progress} learning={learning} save={save} visit={id => visit('problem',id)} />}
             {page === 'review' && <><Button asChild variant="outline"><a href={href('lesson','review')}>추천 레슨 복습 · {dueCount(learning)}개 예정</a></Button><Review id={route.id} progress={progress} /></>}
             {page === 'settings' && <SettingsPage progress={progress} save={save} />}
             {page === 'stats' && <><LearningSummary learning={learning} /><Stats progress={progress} /></>}
