@@ -19,7 +19,7 @@ export const subjects = [
   ] },
   { id: 'structure', title: '구조 해석', chapters: [
     { id: 'statics', title: '정역학', units: [{ id: 'balance', title: '힘과 평형' }] },
-    { id: 'mechanics', title: '재료역학', units: [{ id: 'axial', title: '축하중' }, { id: 'beam', title: '굽힘' }, { id: 'twist', title: '비틀림' }] },
+    { id: 'mechanics', title: '재료역학', units: [{ id: 'axial', title: '축하중' }, { id: 'beam', title: '굽힘' }, { id: 'twist', title: '비틀림' }, { id: 'vibration', title: '기계진동' }] },
   ] },
   { id: 'thermal', title: '열·유체 해석', chapters: [
     { id: 'heat', title: '열역학과 열전달', units: [{ id: 'energy', title: '상태와 에너지' }, { id: 'processes', title: '기체의 상태변화' }, { id: 'phase-change', title: '증기와 증기표' }, { id: 'thermo-cycles', title: '제2법칙과 사이클' }, { id: 'transfer', title: '열전달' }] },

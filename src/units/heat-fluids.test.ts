@@ -38,6 +38,11 @@ it('recalculates both exercises in every new concept and checks their answer uni
     'pitot-speed':['m/s',Math.sqrt(2*2000/1000),Math.sqrt(2*4500/1000)],
     'lift-force':['N',.5*1.2*20**2*2/2,.75*1.2*20**2*2/2],
     'flow-pressure-coefficient':['무차원',-60/120,80/(1*20**2/2)],
+    'drawing-tolerance-span':['mm',25.05-24.98,.03*2],
+    'gear-output-speed':['rpm',900*20/60,1800*.5/3],
+    'engineering-strain-to-reduction':['%',(80-50)/80*100,(1-.8**2)*100],
+    'turning-feed-speed':['mm/min',.2*500,120/.5],
+    'undamped-natural-frequency':['Hz',+(20/(2*3.14)).toFixed(2),3.18*Math.sqrt(1/4)],
     'thermal-stress':['MPa',-200000*12e-6*20,-100000*10e-6*(-30)],
   }
   expect(expansion.map(item=>item.concept.id).sort()).toEqual(Object.keys(expected).sort())

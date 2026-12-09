@@ -37,12 +37,17 @@ flow-pressure-coefficient|external-flow|유동 해석의 압력계수|fluid|외�
 
 export const structuralRows = String.raw`
 thermal-stress|axial|완전 구속 봉의 열응력|58386|일축 봉의 자유 열변형이 지지점에 의해 억제될 때 생기는 응력|\sigma|-E\alpha\Delta T|E: 영률(MPa), α: 선팽창계수(K⁻¹), ΔT: K, σ: MPa|균일 온도 변화, 완전 축구속, 선형 탄성, 인장 양의 부호를 가정한다.|전체 변형률 0이므로 탄성 변형률은 자유 열변형률의 음수다.|고정 지지가 있는 배관 단순화 검토|가열 시 압축, 냉각 시 인장이며 지지 강성이나 좌굴은 별도 검토한다.|E=200 GPa, α=12×10⁻⁶ K⁻¹, 20 K 가열 시 응력은?|-48|MPa|−200000 × 12×10⁻⁶ × 20 = −48|E=100 GPa, α=10×10⁻⁶ K⁻¹, 30 K 냉각 시 응력은?|30|−100000 × 10×10⁻⁶ × (−30) = 30|axial
+drawing-tolerance-span|fits|치수 공차 폭|design|허용 최대 치수와 허용 최소 치수의 차이|T|D_{\max}-D_{\min}|Dmax: 최대 허용치(mm), Dmin: 최소 허용치(mm), T: mm|같은 피처와 같은 치수 기준의 두 한계값을 사용한다.|공차는 허용 범위의 폭이며 끼워맞춤 틈새와 다르다.|도면의 축 직경 검사 기준 설정|± 편차를 공차 폭으로 그대로 읽지 않는다.|최대 25.05 mm, 최소 24.98 mm일 때 공차 폭은?|0.07|mm|25.05 − 24.98 = 0.07|20±0.03 mm 치수의 공차 폭은?|0.06|20.03 − 19.97 = 0.06|fit
+gear-output-speed|drive|기어 감속 후 출력 회전수|design|맞물린 두 기어의 피치원 속도 크기가 같다는 조건으로 출력 회전수를 산정한다.|n_2|n_1z_1/z_2|n1,n2: rpm, z1,z2: 잇수|미끄럼이 없는 기어 한 쌍에서 회전수 크기를 비교한다.|종동 기어의 잇수가 커지면 출력 속도가 작아진다.|기계 이송축 감속비 선정|외접 기어에서는 회전 방향이 반대다.|입력 900 rpm, 구동 기어 20개, 종동 기어 60개면 출력은?|300|rpm|900 × 20 ÷ 60 = 300|1단 20→40개, 2단 15→45개 기어로 두 번 감속한다. 입력이 1800 rpm이면 최종 출력은?|300|1800 × (20 ÷ 40) × (15 ÷ 45) = 300|gears
+engineering-strain-to-reduction|properties|인장 시편의 단면 수축률|materials|파단부 원래 단면에 대한 단면적 감소 비율|Z|100(A_0-A_f)/A_0|A0: 원래 단면적(mm²), Af: 파단 최소 단면적(mm²), Z: %|파단부와 대응하는 원래 단면적을 같은 단위로 비교한다.|단면 수축률은 표점 길이 연신율과 다른 연성 지표다.|인장 시험에서 파단부의 국부 변형량 비교|단면이 원형이면 면적비에 직경비의 제곱을 쓴다.|원래 80 mm², 파단부 50 mm²일 때 단면 수축률은?|37.5|%|100 × (80 − 50) ÷ 80 = 37.5|원형 시편의 지름이 파단 전 10 mm, 파단 최소부가 8 mm일 때 단면 수축률은?|36|100 × (1 − (8 ÷ 10)²) = 36|
+turning-feed-speed|cutting|선삭의 축방향 이송 속도|manufacturing|회전당 이송량과 회전수로 공구의 축방향 이동률을 정한다.|v_f|fn|f: mm/rev, n: rpm, vf: mm/min|일정 이송과 일정 스핀들 속도로 움직이는 선삭 구간에 적용한다.|공구의 축방향 이송 속도와 원주 방향 절삭 속도는 다르다.|선삭 공정의 순수 가공 시간 추정|분당 회전수와 초당 회전수 단위를 혼용하지 않는다.|회전당 이송 0.2 mm와 500 rpm이면 축방향 이송 속도는?|100|mm/min|0.2 × 500 = 100|가속 시간을 무시하고 120 mm를 30초에 이송했다. 평균 축방향 이송 속도는?|240|120 ÷ (30 ÷ 60) = 240|lathe
+undamped-natural-frequency|vibration|무감쇠 질량–스프링의 고유진동수|58361|질량과 스프링 강성으로 정해지는 작은 진동의 고유 주파수|f_n|\sqrt{k/m}/(2\pi)|k: N/m, m: kg, fn: Hz|선형 스프링, 1자유도, 무감쇠, 작은 진동을 가정한다.|강성이 커지면 빨라지고 질량이 커지면 느려진다.|장비 받침의 공진 주파수 추정|각진동수 rad/s를 주파수 Hz와 혼동하지 않는다.|k=400 N/m, m=1 kg, π=3.14일 때 고유진동수는? 소수 둘째 자리.|3.18|Hz|√400 ÷ 6.28 ≈ 3.18|기존 1 kg 장비를 같은 스프링으로 4 kg 장비로 바꿨다. 기존 고유진동수를 3.18 Hz로 근사할 때 새 고유진동수는?|1.59|강성 불변이므로 주파수비는 √(1 ÷ 4) = 1/2. 3.18 ÷ 2 = 1.59 Hz|
 `
 
 const openStax = 'https://github.com/openstax/osbooks-university-physics-bundle/blob/2300d5b8ca2571dacc6ec25ebef56ba8d49000a2/modules/m'
 const sections: Record<string,string> = {
   '58353':'Fluids, Density, and Pressure', '58354':'Measuring Pressure', '58356':'Archimedes’ Principle and Buoyancy',
-  '58357':'Fluid Dynamics', '58358':'Bernoulli’s Equation', '58359':'Viscosity and Turbulence', '58386':'Thermal Expansion',
+  '58361':'Simple Harmonic Motion', '58357':'Fluid Dynamics', '58358':'Bernoulli’s Equation', '58359':'Viscosity and Turbulence', '58386':'Thermal Expansion',
   '58387':'Heat Transfer, Specific Heat, and Calorimetry', '58389':'Mechanisms of Heat Transfer',
   '58391':'Molecular Model of an Ideal Gas', '58396':'Work, Heat, and Internal Energy',
   '58397':'First Law of Thermodynamics', '58399':'Thermodynamic Processes',

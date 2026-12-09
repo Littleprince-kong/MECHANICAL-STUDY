@@ -1,5 +1,5 @@
 import { studyContent,units,type Question } from '../content'
-import type { Progress } from '../store'
+import { isDue, type Progress } from '../store'
 import { formulaFor, prerequisites, prompts, type Prompt } from './bank'
 import { exerciseLevel, planLesson, stateKey, type Learning } from './engine'
 
@@ -65,7 +65,7 @@ function select<T extends Candidate>(pool:T[],limit:number,target:Partial<Record
 function weak(item:SessionQuestion,learning:Learning,progress:Progress,now:number) {
   const key=stateKey(item.concept,item.skill)
   return Boolean(progress.answers.get(item.id)?.unresolved || learning.seen.get(item.id)?.correct===false ||
-    learning.errors.has(key) || (learning.states.get(key)?.due??Infinity)<=now)
+    learning.errors.has(key) || isDue(learning.states.get(key)?.due??Infinity,now))
 }
 export function buildSession(learning:Learning,progress:Progress,requested:string,count:number,
   excluded:ReadonlySet<string>=new Set(),now=Date.now(),concentrated=false) {

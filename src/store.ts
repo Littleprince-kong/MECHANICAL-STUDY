@@ -12,7 +12,7 @@ export const skills = ['concept','recall','units','selection','calculation','app
 export type Skill = typeof skills[number]
 export const eventSchema = z.discriminatedUnion('kind', [
   base.extend({ kind: z.literal('lesson-answer'), key, concept: key, skill: z.enum(skills),
-    session: z.uuid(), correct: z.boolean(), hinted: z.boolean(), diagnosis: z.boolean(), response:z.string().max(512).optional(), format:z.enum(['selection','slots','expression']).optional(), errorType: key.optional() }),
+    session: z.uuid(), lessonKey:key.optional(), formulaId:key.optional(), formulaShown:z.boolean().optional(), hintUsed:z.boolean().optional(), correct: z.boolean(), hinted: z.boolean(), diagnosis: z.boolean(), response:z.string().max(512).optional(), format:z.enum(['selection','slots','expression']).optional(), errorType: key.optional() }),
   base.extend({ kind: z.literal('lesson-complete'), key, session: z.uuid(),
     mode: z.enum(['new','review','practice','diagnosis']), questionIds:z.array(key).optional() }),
   base.extend({ kind:z.literal('session-size'),key,count:z.number().int().min(5).max(50),preset:z.enum(['5','15','30','custom']).optional() }),
@@ -22,7 +22,7 @@ export const eventSchema = z.discriminatedUnion('kind', [
   base.extend({ kind: z.literal('again'), key, value: z.boolean() }),
   base.extend({ kind: z.literal('formula'), key, rating: z.number().int().min(0).max(3) }),
   base.extend({ kind: z.literal('answer'), key, choice: z.number().int().min(0).max(3), correct: z.boolean() }),
-  base.extend({ kind: z.literal('position'), key, page: z.enum(['concept','formula','problem']) }),
+  base.extend({ kind: z.literal('position'), key, page: z.enum(['concept','formula','problem','lesson']) }),
   base.extend({ kind: z.literal('settings'), key, value: preferences }),
   base.extend({ kind: z.literal('time'), key, seconds: z.number().int().positive().max(90) }),
   base.extend({ kind: z.literal('exam'), key, choices: z.record(z.string(), z.number().int().min(0).max(3)), questions: z.array(key) }),
@@ -94,68 +94,110 @@ export async function receive(scope: string, events: StudyEvent[], pending: 0 | 
 }
 
 export const backup = z.object({ version: z.literal(1), events: z.array(eventSchema) })
-export const localDay = (at = Date.now()) => {
-  const date = new Date(at)
-  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(value => String(value).padStart(2,'0')).join('-')
+const seoulDate = new Intl.DateTimeFormat('en-CA',{
+  timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit',
+})
+export function localDay(at = Date.now()) {
+  const parts=seoulDate.formatToParts(at)
+  return ['year','month','day'].map(type=>parts.find(part=>part.type===type)!.value).join('-')
 }
-export function dayOffset(at: number, amount: number) {
-  const date = new Date(at)
-  date.setDate(date.getDate() + amount)
-  return date.getTime()
+export function dayOffset(at:number,amount:number) {
+  return at+amount*86400000
+}
+export function isDue(at:number,now=Date.now()) {
+  return Number.isFinite(at) && localDay(at)<=localDay(now)
 }
 
-export function project(events: StudyEvent[]) {
-  const done = new Set<string>(), favorites = new Set<string>(), again = new Set<string>()
-  const formulas = new Map<string, { level: number; due: number; rating: number }>()
-  const answers = new Map<string, { attempts: number; correct: number; misses: number; lastMiss: number; due: number; unresolved: boolean }>()
-  const activity = new Map<string, { concept: number; formula: number; problem: number; correct: number }>()
-  const exams: Extract<StudyEvent, { kind: 'exam' }>[] = []
-  let settings: z.infer<typeof preferences> = { ...defaults }
-  let position: Extract<StudyEvent, { kind: 'position' }> | undefined
-  let seconds = 0
-  const interval = 86400000
-  const sorted = [...events].sort((a,b) => a.at - b.at || a.id.localeCompare(b.id))
-  const toggle = (set: Set<string>, key: string, value: boolean) => value ? set.add(key) : set.delete(key)
-  for (const event of sorted) {
-    const day = localDay(event.at)
-    const count = activity.get(day) ?? { concept: 0, formula: 0, problem: 0, correct: 0 }
-    switch (event.kind) {
+export function project(events: StudyEvent[],now=Date.now()) {
+  const done=new Set<string>(),favorites=new Set<string>(),again=new Set<string>(),completedLessons=new Set<string>()
+  const formulas=new Map<string,{level:number;due:number;rating:number;source:'card'|'lesson'}>()
+  const answers=new Map<string,{attempts:number;correct:number;misses:number;lastMiss:number;due:number;unresolved:boolean;concept?:string}>()
+  const activity=new Map<string,{concept:number;formula:number;problem:number;correct:number;total:number}>()
+  const distinctDays=new Map<string,Set<string>>()
+  const submitted=new Set<string>(), completedSessions=new Set<string>(),eventIds=new Set<string>()
+  const exams:Extract<StudyEvent,{kind:'exam'}>[]=[]
+  let settings:z.infer<typeof preferences>={...defaults}
+  let position:Extract<StudyEvent,{kind:'position'}>|undefined
+  let seconds=0
+  const sorted=[...events].sort((a,b)=>a.at-b.at||a.id.localeCompare(b.id))
+  const toggle=(set:Set<string>,key:string,value:boolean)=>value?set.add(key):set.delete(key)
+
+  for(const event of sorted){
+    if(eventIds.has(event.id))continue
+    eventIds.add(event.id)
+    const day=localDay(event.at)
+    const count=activity.get(day)??{concept:0,formula:0,problem:0,correct:0,total:0}
+    const distinct=distinctDays.get(day)??new Set<string>()
+    let active=false
+    const credit=(area:'concept'|'formula',key:string)=>{
+      const id=area+'/'+key
+      if(distinct.has(id))return
+      distinct.add(id)
+      distinctDays.set(day,distinct)
+      count[area]++
+      active=true
+    }
+    const evaluateFormula=(key:string,rating:number,source:'card'|'lesson')=>{
+      credit('formula',key)
+      const previous=formulas.get(key)?.level??-1
+      const level=Math.min(4,[0,Math.max(0,previous-1),previous+1,previous+2][rating])
+      formulas.set(key,{level,due:dayOffset(event.at,[1,3,7,14,30][level]),rating,source})
+    }
+    const answer=(correct:boolean,unassisted=true,concept?:string)=>{
+      count.problem++
+      count.correct+=Number(correct)
+      const state=answers.get(event.key)??{attempts:0,correct:0,misses:0,lastMiss:0,due:0,unresolved:false,concept}
+      state.concept??=concept
+      state.attempts++
+      state.correct+=Number(correct)
+      if(!correct){
+        state.misses++
+        state.lastMiss=event.at
+        state.due=dayOffset(event.at,Math.min(state.misses,3))
+        state.unresolved=true
+      }else if(unassisted){state.unresolved=false}
+      answers.set(event.key,state)
+      active=true
+    }
+    switch(event.kind){
       case 'concept':
-        if (event.done && !done.has(event.key)) count.concept++
+        if(event.done && !done.has(event.key))credit('concept',event.key)
         toggle(done,event.key,event.done)
         break
-      case 'favorite': toggle(favorites,event.key,event.value); break
-      case 'again': toggle(again,event.key,event.value); break
-      case 'formula': {
-        count.formula++
-        const previous = formulas.get(event.key)?.level ?? -1
-        const level = [0, Math.max(0,previous - 1), previous + 1, previous + 2][event.rating]
-        const bounded = Math.min(4,level)
-        formulas.set(event.key,{ level: bounded, due: event.at + interval * [1,3,7,14,30][bounded], rating: event.rating })
+      case 'favorite':toggle(favorites,event.key,event.value);break
+      case 'again':toggle(again,event.key,event.value);break
+      case 'formula':evaluateFormula(event.key,event.rating,'card');break
+      case 'answer':answer(event.correct);break
+      case 'lesson-answer': {
+        const attempt=event.session+'/'+event.key
+        if(submitted.has(attempt))break
+        submitted.add(attempt)
+        answer(event.correct,!event.hinted,event.concept)
+        if(event.skill==='recall'&&!event.diagnosis)
+          evaluateFormula(event.formulaId??'f-'+event.concept,event.correct?(event.hinted?1:2):0,'lesson')
+        position={kind:'position',id:event.id,at:event.at,key:event.lessonKey??event.concept,page:'lesson'}
         break
       }
-      case 'answer': {
-        count.problem++
-        count.correct += Number(event.correct)
-        const a = answers.get(event.key) ?? { attempts: 0, correct: 0, misses: 0, lastMiss: 0, due: 0, unresolved: false }
-        a.attempts++
-        a.correct += Number(event.correct)
-        a.misses += Number(!event.correct)
-        if (!event.correct) {
-          a.lastMiss = event.at
-          a.due = event.at + interval * Math.min(a.misses,3)
-        }
-        a.unresolved = !event.correct
-        answers.set(event.key,a)
+      case 'lesson-complete':
+        if(completedSessions.has(event.session)||event.mode==='diagnosis')break
+        completedSessions.add(event.session)
+        completedLessons.add(event.key)
+        position={kind:'position',id:event.id,at:event.at,key:event.key,page:'lesson'}
+        active=true
         break
-      }
-      case 'position': position = event; break
-      case 'settings': settings = event.value; break
-      case 'time': seconds += event.seconds; break
-      case 'exam': exams.unshift(event); break
+      case 'position':position=event;break
+      case 'settings':settings=event.value;break
+      case 'time':seconds+=event.seconds;break
+      case 'exam':exams.unshift(event);break
     }
-    if (count.concept || count.formula || count.problem) activity.set(day,count)
+    if(active){
+      count.total++
+      activity.set(day,count)
+    }
   }
-  return { done, favorites, again, formulas, answers, activity, settings, position, seconds, exams }
+  let streak=0
+  const start=activity.has(localDay(now))?0:1
+  while(activity.has(localDay(dayOffset(now,-streak-start))))streak++
+  return {done,favorites,again,completedLessons,formulas,answers,activity,settings,position,seconds,exams,streak}
 }
 export type Progress = ReturnType<typeof project>

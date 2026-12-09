@@ -42,7 +42,7 @@ export function resumeLessonHref() {
   try {
     const value=JSON.parse(localStorage.getItem(checkpointKey)??'null') as Draft|null
     return value && typeof value.requested==='string' &&
-      (concepts.some(item=>item.id===value.requested)||/^(review|diagnosis(?:-structure|-thermo|-fluids)?)?$/.test(value.requested))
+      (concepts.some(item=>item.id===value.requested)||/^(review|diagnosis(?:-structure|-thermo|-fluids|-design|-materials)?)?$/.test(value.requested))
       ? '#lesson'+(value.requested?'/'+value.requested:'') : undefined
   } catch { return undefined }
 }
@@ -155,7 +155,7 @@ function LessonRun({ requested, learning, progress, save, stored }:LessonProps &
       (current.skill === 'recall' ? '공식 표기 또는 인출 오류' : '입력값·단위 또는 계산 오류')
     void record(async () => {
       const shown=guided||formulaShown||previewed.includes(formula.id)
-      await save({ kind:'lesson-answer',key:current.id,concept:current.concept,skill:current.skill,session,
+      await save({ kind:'lesson-answer',key:current.id,concept:current.concept,skill:current.skill,session,lessonKey:plan.id,formulaId:formula.id,formulaShown:shown,hintUsed:hinted,
         correct,response:input,hinted:hinted || shown,format:current.skill==='recall' ? level===1?'selection':shape?'slots':'expression' : undefined,diagnosis:plan.mode === 'diagnosis',errorType })
       setFeedback({ correct,errorType })
       setResults(previous=>[...previous,{id:current.id,category:current.category,correct,assisted:hinted||shown,formula:formulaShown,hint:hinted}])
@@ -310,7 +310,7 @@ function LessonRun({ requested, learning, progress, save, stored }:LessonProps &
   </>
 }
 
-export function LearningSummary({ learning }: { learning: Learning }) {
+export function LearningSummary({ learning, progress }: { learning: Learning; progress:Progress }) {
   const metrics = [
     ['최초 시도 정답률',learning.charts.first], ['지연 복습 정답률',learning.charts.delayed],
     ['공식 독립 인출 정답률',learning.charts.recall], ['새 유사 문제 정답률',learning.charts.transfer],
@@ -323,7 +323,7 @@ export function LearningSummary({ learning }: { learning: Learning }) {
   }).length
   return <section className="card">
     <h2>학습 엔진 지표</h2>
-    <p>오늘 {learning.today}/{rules.dailyMinimum}레슨 · 연속 {learning.streak}일 · 최근 7일 목표 달성 {learning.week}/7일</p>
+    <p>오늘 {learning.today}/{rules.dailyMinimum}레슨 · 연속 {progress.streak}일 · 최근 7일 목표 달성 {learning.week}/7일</p>
     <p>권장 {rules.dailyRecommended.join('~')}레슨 · 복습 예정 기술 {dueCount(learning)}개</p>
     <dl>{metrics.map(([label,[yes,total]]) => <div key={label}><dt>{label}</dt><dd>{percent(yes,total)}</dd></div>)}</dl>
     <h2>단원 숙달도</h2><p>검증 레슨 · 응답 기록 {learning.dates.size}/{concepts.length}개 개념 · Q-Net 공식 범위 대조 대기</p>

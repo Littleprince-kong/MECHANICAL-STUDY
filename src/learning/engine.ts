@@ -1,5 +1,5 @@
 import { compareExpression } from '../math/expression'
-import { localDay, dayOffset, skills, type Progress, type Skill, type StudyEvent } from '../store'
+import { localDay, dayOffset, isDue, skills, type Progress, type Skill, type StudyEvent } from '../store'
 import { concepts, formulaFor, lessonGroup, lessonGroups, prerequisites, prompts, type Prompt } from './bank'
 import rules from './rules.json' with { type:'json' }
 
@@ -25,16 +25,24 @@ export function learningState(events: StudyEvent[], now = Date.now()) {
   const planned = { new:0, review:0, practice:0 }
   const diagnose = (metric: number[],correct: boolean) => { metric[1]++; metric[0] += Number(correct) }
   const ordered = [...events].sort((a,b) => a.at - b.at || a.id.localeCompare(b.id))
-  for (const item of ordered) {
+  const questions=new Map(prompts.map(item=>[item.id,item]))
+  for (const record of ordered) {
+    const prompt=record.kind==='answer'?questions.get(record.key):undefined
+    const item:StudyEvent=record.kind==='answer'&&prompt ? {
+      ...record,kind:'lesson-answer',session:record.id,concept:prompt.concept,skill:prompt.skill,
+      hinted:false,diagnosis:false,
+    }:record
     if(item.kind==='session-size'){sessionSize=item.count;sessionPreset=item.preset??'custom'}
     if(item.kind==='practice-set') exposures.push(item.questionIds)
     if (item.kind === 'lesson-complete') {
       exposures.push(item.questionIds??[...(attempted.get(item.session)??[])])
+      if(completed.has(item.session))continue
       completed.set(item.session,item)
       if (item.mode !== 'diagnosis' && item.at >= dayOffset(now,-7)) planned[item.mode]++
     }
     if (item.kind !== 'lesson-answer') continue
     const attemptedIds=attempted.get(item.session)??new Set<string>()
+    if(attemptedIds.has(item.key))continue
     attemptedIds.add(item.key)
     attempted.set(item.session,attemptedIds)
     const previous = seen.get(item.key)
@@ -72,13 +80,10 @@ export function learningState(events: StudyEvent[], now = Date.now()) {
     dates.set(item.concept,item.at)
   }
   const lessons = [...completed.values()]
-  const activeDays = new Set(lessons.map(item => localDay(item.at)))
-  const today = lessons.filter(item => localDay(item.at) === localDay(now)).length
-  let streak = 0
-  const start = today ? 0 : 1
-  while (activeDays.has(localDay(dayOffset(now,-streak-start)))) streak++
+  const activeDays = new Set(lessons.filter(item=>item.mode!=='diagnosis').map(item => localDay(item.at)))
+  const today = lessons.filter(item => item.mode!=='diagnosis' && localDay(item.at) === localDay(now)).length
   const week = Array.from({length:7},(_,i) => localDay(dayOffset(now,-i))).filter(date => activeDays.has(date)).length
-  return { sessionSize,sessionPreset,recent:exposures.slice(-3),states,seen,lastArea,errors,firstByConcept,dates,lessons,today,streak,week,charts,planned }
+  return { sessionSize,sessionPreset,recent:exposures.slice(-3),states,seen,lastArea,errors,firstByConcept,dates,lessons,today,week,charts,planned }
 }
 export type Learning = ReturnType<typeof learningState>
 export function mastery(state: Learning,concept: string,skill: Skill) {
@@ -86,18 +91,21 @@ export function mastery(state: Learning,concept: string,skill: Skill) {
   return item?.weight ? item.score / item.weight : undefined
 }
 export function dueCount(state: Learning,now = Date.now()) {
-  return [...state.states.values()].filter(item => item.due <= now).length
+  return [...state.states.values()].filter(item => isDue(item.due,now)).length
 }
 
+export function dueLessons(state:Learning,now=Date.now()) {
+  return concepts.filter(item=>skills.some(skill=>isDue(state.states.get(stateKey(item.id,skill))?.due??Infinity,now)))
+}
 export function planLesson(state: Learning,progress: Progress,requested: string,now = Date.now()) {
-  const due = (id: string) => skills.filter(skill => (state.states.get(stateKey(id,skill))?.due ?? Infinity) <= now)
+  const due = (id: string) => skills.filter(skill => isDue(state.states.get(stateKey(id,skill))?.due??Infinity,now))
   const qualified = (id: string) => skills.some(skill =>
     (state.states.get(stateKey(id,skill))?.weight ?? 0) >= 1 &&
     (mastery(state,id,skill) ?? 0) >= rules.prerequisiteThreshold)
   const ready = (id: string) => prerequisites[id].every(qualified)
   const weak = (id: string) => skills.filter(skill => state.errors.has(stateKey(id,skill))).length
   const legacyWeak = (id: string) => concepts.find(item => item.id === id)!.questionIds.some(key => progress.answers.get(key)?.unresolved)
-  const daysLeft = progress.settings.date ? Math.ceil((Date.parse(progress.settings.date + 'T00:00:00') - now) / day) : Infinity
+  const daysLeft = progress.settings.date ? Math.ceil((Date.parse(progress.settings.date + 'T00:00:00+09:00') - now) / day) : Infinity
   const phase = daysLeft >= 0 && daysLeft <= rules.nearExamDays ? 'exam' :
     state.dates.size / concepts.length >= rules.middleProgress ? 'middle' : 'early'
   const fallback = concepts[0].id

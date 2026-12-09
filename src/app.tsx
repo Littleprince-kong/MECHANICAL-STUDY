@@ -1,3 +1,4 @@
+import { concepts as availableLessons } from './learning/bank'
 import { diversePractice, sessionPrompt, variedOrder } from './learning/session'
 import { StudyDiagram } from './components/study-diagram'
 import { FormulaInput } from './components/formula-entry'
@@ -13,8 +14,8 @@ import {
 } from 'lucide-react'
 import { Button } from './components/button'
 import { content as catalog, studyContent as content, difficultyLabel, examRules, units, type Formula, type Question } from './content'
-import { add, backup, dayOffset, localDay, project, receive, studyRecords, prepareStudyUpdate, guest, legacyScopes, recoverScope, type Progress } from './store'
-import { dueCount, learningState, planLesson, type Learning } from './learning/engine'
+import { add, backup, dayOffset, isDue, localDay, project, receive, studyRecords, prepareStudyUpdate, guest, legacyScopes, recoverScope, type Progress } from './store'
+import { dueLessons, learningState, planLesson, type Learning } from './learning/engine'
 import { ChooseLesson, LearningSummary, Lesson, resumeLessonHref } from './learning/ui'
 
 const tabs = [
@@ -33,7 +34,7 @@ function readRoute(): Route {
 }
 const href = (page: Page, id?: string) => '#' + page + (id ? '/' + id : '')
 const go = (page: Page,id?: string) => { location.hash = href(page,id) }
-const dateLabel = (date: number) => new Intl.DateTimeFormat('ko-KR',{ month:'short',day:'numeric' }).format(date)
+const dateLabel = (date: number) => new Intl.DateTimeFormat('ko-KR',{ month:'short',day:'numeric',timeZone:'Asia/Seoul' }).format(date)
 const pct = (value: number, whole: number) => whole ? Math.round(value * 100 / whole) : 0
 const rate = (value: number, whole: number) => whole ? pct(value,whole) + '%' : '—'
 const ratingLabels = ['모름','어려움','알고 있음','완벽히 암기']
@@ -81,26 +82,26 @@ function formatTime(seconds: number) {
 function Week({ progress }: { progress: Progress }) {
   const rows = sevenDays().map(day => {
     const data = progress.activity.get(localDay(day))
-    return { day, value: data ? data.concept + data.formula + data.problem : 0 }
+    return { day, value: data?.total ?? 0 }
   })
   const max = Math.max(1,...rows.map(item => item.value))
   return <div className="week">{rows.map(({ day,value }) =>
     <div key={day}><strong>{value}</strong><div className="week-track"><i style={{ height: Math.max(4, value / max * 100) + '%' }} /></div>
-      <small>{new Intl.DateTimeFormat('ko-KR',{ weekday:'short' }).format(day)}</small></div>)}</div>
+      <small>{new Intl.DateTimeFormat('ko-KR',{ weekday:'short',timeZone:'Asia/Seoul' }).format(day)}</small></div>)}</div>
 }
-function Home({ progress, learning }: { progress: Progress; learning: Learning }) {
+function Home({ progress, learning, now }: { progress: Progress; learning: Learning; now:number }) {
   const resume = resumeLessonHref()
   const recommended = planLesson(learning,progress,'')
-  const today = progress.activity.get(localDay())
+  const today = progress.activity.get(localDay(now))
   const goal = learning.today ? 100 : 0
-  const dueFormulas = content.formulas.filter(item => (progress.formulas.get(item.id)?.due ?? Infinity) <= Date.now()).length
-  const dueQuestions = [...progress.answers.values()].filter(item => item.unresolved && item.due <= Date.now()).length
+  const dueFormulas = content.formulas.filter(item => isDue(progress.formulas.get(item.id)?.due ?? Infinity,now)).length
+  const dueQuestions = [...progress.answers].filter(([id,item]) => reviewEntry(id) && item.unresolved && isDue(item.due,now)).length
   const dayNumber = (date: string) => Date.parse(date + 'T00:00:00Z') / 86400000
-  const days = progress.settings.date ? dayNumber(progress.settings.date) - dayNumber(localDay()) : undefined
+  const days = progress.settings.date ? dayNumber(progress.settings.date) - dayNumber(localDay(now)) : undefined
   const position = progress.position
   const last = position && (getConcept(position.key) ?? getFormula(position.key) ?? getQuestion(position.key))
   return <>
-    <Heading title="학습 대시보드" text={new Intl.DateTimeFormat('ko-KR',{ dateStyle:'full' }).format(Date.now())}
+    <Heading title="학습 대시보드" text={new Intl.DateTimeFormat('ko-KR',{ dateStyle:'full',timeZone:'Asia/Seoul' }).format(Date.now())}
       action={<Button asChild variant="outline"><a href={href('settings')}><Settings size={17} /> 설정</a></Button>} />
     <section className="hero">
       <div className="hero-copy"><span className="hero-label"><Target size={17} /> 오늘의 학습 목표</span>
@@ -120,7 +121,7 @@ function Home({ progress, learning }: { progress: Progress; learning: Learning }
     <div className="summary-grid">
       {countKeys.map((key,index) => {
         const Icon = icons[index]
-        return <a className="card metric" href={href(key)} key={key}>
+        return <a className="card metric" data-testid={'daily-'+key} href={href(key)} key={key}>
           <span className="metric-icon"><Icon size={19} /></span><div><p>{countLabels[index]}</p>
             <strong>{today?.[key] ?? 0}<small> / {progress.settings[key]}</small></strong></div>
           <Bar value={pct(today?.[key] ?? 0,progress.settings[key])} label={countLabels[index] + ' 목표'} />
@@ -129,20 +130,19 @@ function Home({ progress, learning }: { progress: Progress; learning: Learning }
     </div>
     <div className="home-grid">
       <Card><div className="card-title"><h2>과목별 학습 진도</h2><a href={href('stats')}>상세 통계 <ChevronRight size={16} /></a></div>
-        {content.subjects.map((subject,index) => {
-          const items = content.concepts.filter(item => getSubject(item.unit)?.id === subject.id)
-          const completed = items.filter(item => progress.done.has(item.id)).length
-          return <div className="subject-progress" key={subject.id}><span>{String(index+1).padStart(2,'0')}</span>
-            <div><div><strong>{subject.title}</strong><small>{completed} / {items.length}</small></div><Bar value={pct(completed,items.length)} label={subject.title} /></div></div>
-        })}
+        {subjectProgress(progress).map((subject,index) => (
+          <div className="subject-progress" key={subject.id} data-testid={'subject-'+subject.id}><span>{String(index+1).padStart(2,'0')}</span>
+            <div><div><strong>{subject.title}</strong><small>{subject.completed} / {subject.lessons}</small></div>
+              <Bar value={pct(subject.completed,subject.lessons)} label={subject.title} /></div></div>
+        ))}
       </Card>
       <Card><div className="card-title"><h2>최근 7일 학습량</h2><ChartNoAxesColumn size={20} /></div><Week progress={progress} /></Card>
       <Card><div className="card-title"><h2>오늘 복습</h2><RotateCcw size={19} /></div>
-        <Item page="lesson" id="review" title={'레슨 복습 예정 ' + dueCount(learning) + '개'} />
+        <Item page="lesson" id="review" title={'레슨 복습 예정 ' + dueLessons(learning,now).length + '개'} />
         <Item page="review" id="formula" title={'복습 예정 공식 ' + dueFormulas + '개'} />
         <Item page="review" id="problem" title={'복습 예정 오답 ' + dueQuestions + '개'} /></Card>
       <Card><div className="card-title"><h2>학습 기록</h2><Clock3 size={19} /></div><div className="quick-stats">
-        <span><Flame size={18} /> 연속 <strong>{learning.streak}일</strong></span><span><Clock3 size={18} /> 누적 <strong>{formatTime(progress.seconds)}</strong></span>
+        <span><Flame size={18} /> 연속 <strong>{progress.streak}일</strong></span><span><Clock3 size={18} /> 누적 <strong>{formatTime(progress.seconds)}</strong></span>
         <a href={href('settings')}><CalendarDays size={18} /> {days === undefined ? '시험일 설정' : days === 0 ? 'D-Day' : days > 0 ? 'D-' + days : 'D+' + -days}</a>
       </div></Card>
     </div>
@@ -227,7 +227,7 @@ function FormulaCard({ formula, progress, save }: { formula: Formula; progress: 
   const [rating,setRating] = useState<number>()
   const ratingPending = useRef(false)
   const nextDue = content.formulas.filter(item => item.id !== formula.id &&
-    (progress.formulas.get(item.id)?.due ?? Infinity) <= Date.now())
+    isDue(progress.formulas.get(item.id)?.due ?? Infinity))
     .sort((a,b) => progress.formulas.get(a.id)!.due - progress.formulas.get(b.id)!.due)[0]
   const nextFormula = nextDue ?? content.formulas[content.formulas.findIndex(item => item.id === formula.id) + 1]
   const state = progress.formulas.get(formula.id)
@@ -276,7 +276,7 @@ function FormulaCard({ formula, progress, save }: { formula: Formula; progress: 
           {nextDue ? '다음 복습 공식' : nextFormula ? '다음 공식' : '공식 목록'} <ArrowRight size={17} />
         </a></Button>
       </div>}</Card>}
-    {state && <p className="source">다음 복습 · {dateLabel(state.due)} · {ratingLabels[state.rating]}</p>}
+    {state && <p className="source">다음 복습 · {dateLabel(state.due)} · {state.source==='lesson'?'레슨 인출 평가':ratingLabels[state.rating]}</p>}
     <Card>{formula.conceptIds.filter(getConcept).map(id => <Item key={id} page="concept" id={id} title={getConcept(id)!.title} sub="관련 개념" />)}</Card>
   </>
 }
@@ -525,17 +525,38 @@ function Problems({ id, progress, learning, save, visit, onActive }: { id: strin
   </>
 }
 
+function reviewEntry(id:string) {
+  const question=getQuestion(id)
+  if(question)return {...question,page:'problem' as const,routeId:id}
+  const session=sessionPrompt(id)
+  if(!session)return undefined
+  const concept=getConcept(session.concept)
+  if(!concept)return undefined
+  return {id,title:session.text,unit:concept.unit,conceptIds:session.conceptIds,formulaIds:session.formulaIds,
+    page:'lesson' as const,routeId:concept.id}
+}
+
+function subjectProgress(progress:Progress){
+  return content.subjects.map(subject=>{
+    const belongs=(unit:string)=>getUnit(unit)?.subject===subject.id
+    const lessons=availableLessons.filter(item=>belongs(item.unit))
+    return {...subject,lessons:lessons.length,completed:lessons.filter(item=>progress.completedLessons.has(item.id)).length,
+      concepts:content.concepts.filter(item=>belongs(item.unit)).length,
+      formulas:content.formulas.filter(item=>belongs(item.unit)).length,
+      questions:content.questions.filter(item=>belongs(item.unit)).length}
+  })
+}
 function Review({ id, progress }: { id: string; progress: Progress }) {
   const mode = id === 'problem' || id === 'concept' ? id : 'formula'
   const [dueOnly,setDueOnly] = useState(false)
   const now = Date.now()
-  const wrong = content.questions.filter(item => {
-    const state = progress.answers.get(item.id)
-    return state?.misses && (!dueOnly || state.unresolved && state.due <= now)
+  const wrong = [...progress.answers].flatMap(([key,state]) => {
+    const item=reviewEntry(key)
+    return item && state.misses && (!dueOnly || state.unresolved && isDue(state.due,now)) ? [item] : []
   })
   const formulas = content.formulas.filter(item => {
     const state = progress.formulas.get(item.id)
-    return state && (!dueOnly || state.due <= now)
+    return state && (!dueOnly || isDue(state.due,now))
   }).sort((a,b) => progress.formulas.get(a.id)!.due - progress.formulas.get(b.id)!.due)
   const concepts = content.concepts.filter(item => progress.again.has(item.id))
   const weak = units.map(unit => ({
@@ -552,7 +573,7 @@ function Review({ id, progress }: { id: string; progress: Progress }) {
     {mode === 'problem' && (wrong.length ? <><Card><h2>취약 단원</h2><p>{weak.map(item => item.title + ' ' + item.misses + '회').join(' · ')}</p></Card>
       {wrong.map(item => {
         const state = progress.answers.get(item.id)!
-        return <Card key={item.id}><Item page="problem" id={item.id} title={item.title} sub={getUnit(item.unit)?.title + ' · 다시 풀기'} />
+        return <Card key={item.id}><Item page={item.page} id={item.routeId} title={item.title} sub={getUnit(item.unit)?.title + (item.page==='problem'?' · 다시 풀기':' · 관련 레슨 복습')} />
           <p>오답 {state.misses}회 · 마지막 오답 {dateLabel(state.lastMiss)} · 정답률 {rate(state.correct,state.attempts)}</p>
           <p>{state.unresolved ? '다음 복습 ' + dateLabel(state.due) : '최근 응답 정답'}</p>
           {item.conceptIds.filter(getConcept).map(id => <Item key={id} page="concept" id={id} title={getConcept(id)!.title} sub="관련 개념" />)}
@@ -568,11 +589,12 @@ function Stats({ progress }: { progress: Progress }) {
   const questions = [...progress.answers.values()]
   const attempts = questions.reduce((sum,item) => sum + item.attempts,0)
   const correct = questions.reduce((sum,item) => sum + item.correct,0)
-  const accuracy = (list: Question[]) => list.reduce((acc,item) => {
-    const state = progress.answers.get(item.id)
+  const accuracy = (unitIds:string[]) => [...progress.answers].reduce((acc,[id,state]) => {
+    const unit=getRecordedQuestion(id)?.unit??getConcept(state.concept??'')?.unit??sessionPrompt(id)?.unit
+    if(!unit||!unitIds.includes(unit))return acc
     return { total: acc.total + (state?.attempts ?? 0), correct: acc.correct + (state?.correct ?? 0) }
   },{ total:0,correct:0 })
-  const weakness = units.map(unit => ({ ...unit,...accuracy(catalog.questions.filter(item => item.unit === unit.id)) }))
+  const weakness = units.map(unit => ({ ...unit,...accuracy([unit.id]) }))
     .filter(item => item.total).sort((a,b) => a.correct / a.total - b.correct / b.total || b.total - a.total)
   const mastered = content.formulas.filter(item => progress.formulas.get(item.id)?.rating === 3).length
   const completed = content.concepts.filter(item => progress.done.has(item.id)).length
@@ -584,7 +606,7 @@ function Stats({ progress }: { progress: Progress }) {
       <Card><h2>누적 풀이</h2><strong>{attempts}회</strong><p>정답률 {rate(correct,attempts)}</p></Card>
     </div>
     <div className="home-grid"><Card><h2>과목별 정답률</h2>{content.subjects.map(subject => {
-      const value = accuracy(catalog.questions.filter(item => getSubject(item.unit)?.id === subject.id))
+      const value = accuracy(units.filter(unit=>unit.subject===subject.id).map(unit=>unit.id))
       return <p key={subject.id}>{subject.title} · {rate(value.correct,value.total)} ({value.correct}/{value.total})</p>
     })}</Card><Card><h2>취약 단원 순위</h2>{weakness.length ? weakness.map(unit =>
       <p key={unit.id}>{unit.title} · {rate(unit.correct,unit.total)} ({unit.correct}/{unit.total})</p>) : <Empty>문제를 풀면 정답률을 표시합니다.</Empty>}</Card>
@@ -593,6 +615,9 @@ function Stats({ progress }: { progress: Progress }) {
         const day = progress.activity.get(localDay(at))
         return <p key={at}>{dateLabel(at)} · {rate(day?.correct ?? 0,day?.problem ?? 0)}</p>
       })}</Card></div>
+    <Card><h2>과목별 공개 콘텐츠</h2>{subjectProgress(progress).map(subject=>
+      <p key={subject.id}>{subject.title} · 개념 {subject.concepts} · 공식 {subject.formulas} · 객관식 {subject.questions} · 레슨 {subject.completed}/{subject.lessons}</p>)}
+      <p className="source">Q-Net 공식 범위 대조 전입니다.</p></Card>
     <Card><h2>모의고사 기록</h2>{progress.exams.length ? progress.exams.map(event => {
       const score = scoreExam(event.questions.map(getRecordedQuestion).filter((item): item is Question => Boolean(item)),event.choices)
       return <details className="study-details" key={event.id}><summary>{dateLabel(event.at)} · {score.average.toFixed(1)}점 · {score.passed ? '합격' : '기준 미달'}</summary>
@@ -701,6 +726,13 @@ export function App() {
   const [route,setRoute] = useState(readRoute)
   const [error,setError] = useState('')
   const [online,setOnline] = useState(navigator.onLine)
+  const [clock,setClock]=useState(Date.now)
+  useEffect(()=>{
+    const update=()=>setClock(Date.now())
+    const timer=setInterval(update,15000)
+    document.addEventListener('visibilitychange',update)
+    return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',update)}
+  },[])
   useEffect(() => {
     const update = () => setOnline(navigator.onLine)
     window.addEventListener('online',update)
@@ -711,8 +743,9 @@ export function App() {
     }
   },[])
   const events = useLiveQuery(() => studyRecords(guest),[])
-  const learning = useMemo(() => learningState(events ?? []),[events])
-  const progress = useMemo(() => project(events ?? []),[events])
+  const now=Math.max(clock,Date.now())
+  const learning = useMemo(() => learningState(events ?? [],now),[events,clock])
+  const progress = useMemo(() => project(events ?? [],now),[events,clock])
   const pwa=useStudyPwa()
   const {needsRefresh,offlineReady,setOfflineReady,applyUpdate,applying,updateError}=pwa
   const [problemActive,setProblemActive]=useState(false)
@@ -812,13 +845,13 @@ export function App() {
           {offlineReady && !needsRefresh && page === 'home' && <div className="notice" role="status"><span>오프라인 학습 준비가 완료되었습니다.</span>
             <Button variant="ghost" aria-label="안내 닫기" onClick={() => setOfflineReady(false)}><X size={16} /></Button></div>}
           {!events ? <p role="status">학습 기록을 불러오는 중…</p> : <>
-            {page === 'home' && <Home progress={progress} learning={learning} />}
+            {page === 'home' && <Home progress={progress} learning={learning} now={now} />}
             {page === 'concept' && <ConceptPage id={route.id} progress={progress} save={save} />}
             {page === 'formula' && <FormulaPage id={route.id} progress={progress} save={save} />}
             {page === 'problem' && <Problems key={route.id} id={route.id} progress={progress} learning={learning} save={save} visit={id => visit('problem',id)} onActive={setProblemActive} />}
-            {page === 'review' && <><Button asChild variant="outline"><a href={href('lesson','review')}>추천 레슨 복습 · {dueCount(learning)}개 예정</a></Button><Review id={route.id} progress={progress} /></>}
+            {page === 'review' && <><Button asChild variant="outline"><a href={href('lesson','review')}>추천 레슨 복습 · {dueLessons(learning,now).length}개 예정</a></Button><Review id={route.id} progress={progress} /></>}
             {page === 'settings' && <SettingsPage progress={progress} save={save} pwa={pwa} />}
-            {page === 'stats' && <><LearningSummary learning={learning} /><Stats progress={progress} /></>}
+            {page === 'stats' && <><LearningSummary learning={learning} progress={progress} /><Stats progress={progress} /></>}
             {page === 'lesson' && <Lesson key={route.id} requested={route.id} learning={learning} progress={progress} save={save} />}
             {page === 'lesson-picker' && <ChooseLesson />}
             {page === 'search' && <SearchPage />}

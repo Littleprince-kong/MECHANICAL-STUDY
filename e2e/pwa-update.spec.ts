@@ -69,6 +69,8 @@ test('a failed download preserves the previous release and a successful retry re
   const update=()=>page.evaluate(async()=>{await (await navigator.serviceWorker.ready).update()})
   try {
     await page.setViewportSize({width:402,height:852})
+    const previousVersion=await page.request.get(origin+'/version.json')
+    const oldRelease=previousVersion.ok()?await previousVersion.json():undefined
     const now=Date.now()-10000
     const records=[
       {kind:'formula',key:'f-gas',rating:2},
@@ -106,12 +108,13 @@ test('a failed download preserves the previous release and a successful retry re
       return Boolean(worker.installing||worker.waiting)
     })).toBe(false)
     await page.goto(origin+'/#settings')
-    await expect(page.getByTestId('running-release')).toHaveCount(0)
+    if(oldRelease)await expect(page.getByTestId('running-release')).toHaveText(oldRelease.commit.slice(0,12))
+    else await expect(page.getByTestId('running-release')).toHaveCount(0)
     expect(await getDraft(page)).toEqual(draft)
     state.blocked=''
     await update()
     await expect.poll(()=>page.evaluate(async()=>Boolean((await navigator.serviceWorker.ready).waiting))).toBe(true)
-    await page.getByRole('button',{name:'업데이트',exact:true}).click()
+    await page.getByRole('button',{name:oldRelease?'업데이트하기':'업데이트',exact:true}).click()
     const release=await (await page.request.get(origin+'/version.json')).json()
     await expect(page.getByTestId('running-release')).toHaveText(release.commit.slice(0,12))
     await expect(page.getByLabel('화면 테마')).toHaveValue('dark')

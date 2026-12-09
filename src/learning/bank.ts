@@ -10,6 +10,7 @@ export type Prompt = {
   numeric?: boolean; guided?: boolean; graph?: string
 }
 export const prerequisites: Record<string,string[]> = {
+  ...Object.fromEntries(studyContent.concepts.map(item=>[item.id,[]])),
   'normal-stress': [], 'axial-strain': [], extension: ['normal-stress','axial-strain'],
   'axial-stiffness': ['extension'], 'axial-series': ['extension'],
   ...Object.fromEntries(expansion.map(item => [item.concept.id,[]])),
@@ -25,9 +26,9 @@ export const prerequisites: Record<string,string[]> = {
 export const concepts = studyContent.concepts.filter(item => Object.hasOwn(prerequisites,item.id))
 export function lessonGroup(id: string) {
   const unit = units.find(item => item.id === concepts.find(concept => concept.id === id)?.unit)
-  return unit?.subject !== 'thermal' ? 'structure' : unit.chapter === '유체역학' ? 'fluids' : 'thermo'
+  return unit?.subject !== 'thermal' ? unit?.subject??'structure' : unit.chapter === '유체역학' ? 'fluids' : 'thermo'
 }
-export const lessonGroups = { structure:'재료역학', thermo:'열역학', fluids:'유체역학' }
+export const lessonGroups = { structure:'구조 해석', thermo:'열역학', fluids:'유체역학', design:'기계제도 및 설계', materials:'기계재료 및 제작' }
 const expansionPrompts: Prompt[] = expansion.flatMap(item => item.questions.slice(1).map((question,index) => {
   const answer = question.choices[question.correct]
   const [value,...unit] = answer.split(' ')
